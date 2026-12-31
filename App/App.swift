@@ -253,9 +253,9 @@ struct Dial: View {
                 ZStack {
                     Circle().fill(Self.track)
                     Circle().trim(from: 0, to: sweep * min(kmh / full, 1))
+                        .rotation(.degrees(65))             // start at about 5 o'clock, next to the badge; the colours stay upright
                         .stroke(LinearGradient(colors: hot ? Self.warm : Self.cool, startPoint: .top, endPoint: .bottom),
                                 style: StrokeStyle(lineWidth: ring))
-                        .rotationEffect(.degrees(65))       // start at about 5 o'clock, next to the badge
                         .padding(ring / 2)
                         .animation(.linear(duration: 1), value: kmh)        // GPS sends one speed a second; glide between them
                     Stars().padding(ring)
@@ -298,7 +298,7 @@ struct Stars: View {
     var body: some View {
         Canvas { context, size in
             let r = min(size.width, size.height) / 2
-            let sky = Gradient(colors: [Color(red: 0.16, green: 0.25, blue: 0.64), Color(red: 0.05, green: 0.08, blue: 0.22)])
+            let sky = Gradient(colors: [Color(red: 0.13, green: 0.21, blue: 0.54), Color(red: 0.04, green: 0.07, blue: 0.20)])
             context.fill(Path(ellipseIn: CGRect(origin: .zero, size: size)),
                          with: .radialGradient(sky, center: CGPoint(x: size.width / 2, y: size.height * 0.4), startRadius: 0, endRadius: r * 1.15))
             var seed: UInt64 = 42
@@ -306,10 +306,10 @@ struct Stars: View {
                 seed = seed &* 6364136223846793005 &+ 1442695040888963407
                 return Double(seed >> 11) / 9007199254740992
             }
-            for _ in 0..<230 {
+            for _ in 0..<320 {
                 let angle = roll() * 2 * .pi
                 let away = pow(roll(), 0.4) * r * 0.97          // more stars towards the edge
-                let dot = r * (0.004 + 0.016 * pow(roll(), 3))  // mostly tiny, a few bigger
+                let dot = r * (0.003 + 0.013 * pow(roll(), 3))  // mostly tiny, a few bigger
                 let spot = CGRect(x: size.width / 2 + cos(angle) * away - dot, y: size.height / 2 + sin(angle) * away - dot,
                                   width: dot * 2, height: dot * 2)
                 context.fill(Path(ellipseIn: spot), with: .color(Color(red: 0.72, green: 0.86, blue: 1).opacity(0.25 + 0.7 * roll())))
