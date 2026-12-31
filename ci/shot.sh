@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds the app for the iPhone simulator, sends it on a pretend ride through Munich at 8 m/s (about 29 km/h)
+# Builds the app for the iPhone simulator, sends it on a pretend ride through Munich at 6.5 m/s (about 23 km/h)
 # and takes a picture of each page. Only for looking at; it never fails the build.
 set -uo pipefail
 mkdir -p results
@@ -19,13 +19,20 @@ print(phones[0] if phones else "")')
   xcrun simctl bootstatus "$SIM" -b
   xcrun simctl install "$SIM" "$APP"
   xcrun simctl privacy "$SIM" grant location "$ID"
-  xcrun simctl location "$SIM" start --speed=8 48.137154,11.575490 48.160000,11.575490
+  xcrun simctl location "$SIM" start --speed=6.5 48.137154,11.575490 48.160000,11.575490
+  xcrun simctl launch "$SIM" "$ID" -page 1
+  sleep 12
+  xcrun simctl io "$SIM" screenshot results/page2.png
+  xcrun simctl terminate "$SIM" "$ID"
+  # One starred place, so the first page shows a distance.
+  DATA=$(xcrun simctl get_app_container "$SIM" "$ID" data)
+  echo '[{"id":"6F1B0B7E-0000-4000-8000-000000000001","name":"Englischer Garten","lat":48.152,"lng":11.592}]' > "$DATA/Documents/places.json"
   xcrun simctl launch "$SIM" "$ID" -page 0
-  sleep 15
+  sleep 12
   xcrun simctl io "$SIM" screenshot results/page1.png
   xcrun simctl terminate "$SIM" "$ID"
-  xcrun simctl launch "$SIM" "$ID" -page 1
-  sleep 8
-  xcrun simctl io "$SIM" screenshot results/page2.png
+  xcrun simctl launch "$SIM" "$ID" -page 0 -limit 15       # same ride, colour change set to 15 km/h
+  sleep 10
+  xcrun simctl io "$SIM" screenshot results/page1-fast.png
 } > results/shot.txt 2>&1
 exit 0
