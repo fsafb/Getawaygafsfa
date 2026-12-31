@@ -333,7 +333,7 @@ struct Stars: View {
                         let x = cos(star.angle), y = sin(star.angle)
                         let head = CGPoint(x: mid.x + x * away * r, y: mid.y + y * away * r)
                         if flow.streak > 0.03 {
-                            let tail = away * r * (1 - 0.22 * flow.streak)
+                            let tail = away * r * (1 - 0.16 * flow.streak)
                             var line = Path()
                             line.move(to: CGPoint(x: mid.x + x * tail, y: mid.y + y * tail))
                             line.addLine(to: head)
@@ -344,9 +344,12 @@ struct Stars: View {
                     }
                 }
                 draw(&context, soft: false)
-                // The frosted band: a faint lighter ring, and the stars under it out of focus.
-                context.stroke(Path(ellipseIn: CGRect(x: mid.x - r * 0.9, y: mid.y - r * 0.9, width: r * 1.8, height: r * 1.8)),
-                               with: .color(.white.opacity(0.05)), lineWidth: r * 0.2)
+                // The frosted band: a faint lighter ring with soft edges, and the stars under it out of focus.
+                context.drawLayer { haze in
+                    haze.addFilter(.blur(radius: r * 0.06))
+                    haze.stroke(Path(ellipseIn: CGRect(x: mid.x - r * 0.9, y: mid.y - r * 0.9, width: r * 1.8, height: r * 1.8)),
+                                with: .color(.white.opacity(0.07)), lineWidth: r * 0.16)
+                }
                 context.drawLayer { glass in
                     glass.addFilter(.blur(radius: r * 0.012))
                     draw(&glass, soft: true)
