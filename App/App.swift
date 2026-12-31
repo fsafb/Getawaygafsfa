@@ -239,7 +239,7 @@ struct Dial: View {
     private let full = 70.0     // km/h at which the ring has gone all the way round
 
     private static let rim = Color(red: 0.15, green: 0.19, blue: 0.28)
-    private static let track = Color(red: 0.09, green: 0.12, blue: 0.19)
+    private static let glass = [Color(red: 0.27, green: 0.33, blue: 0.44), Color(red: 0.11, green: 0.14, blue: 0.22)]
     private static let label = Color(red: 0.56, green: 0.61, blue: 0.75)
     // Top of the dial first, bottom second.
     private static let cool = [Color(red: 0.12, green: 0.40, blue: 1), Color(red: 0.42, green: 0.86, blue: 1)]
@@ -255,7 +255,8 @@ struct Dial: View {
                 Circle().strokeBorder(Self.rim, lineWidth: d * 0.035)
                     .shadow(color: colours[0].opacity(0.3 + 0.4 * boost), radius: d * 0.08)
                 ZStack {
-                    Circle().fill(Self.track)
+                    Circle().fill(LinearGradient(colors: Self.glass, startPoint: .top, endPoint: .bottom))
+                        .overlay(Circle().strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
                     Circle().trim(from: 0, to: min(kmh / full, 1))
                         .rotation(.degrees(90))             // starts at the bottom; the colours stay upright
                         .stroke(LinearGradient(colors: colours, startPoint: .top, endPoint: .bottom), style: StrokeStyle(lineWidth: ring))
@@ -286,8 +287,9 @@ struct Dial: View {
     }
 }
 
-/// The night sky behind the number. The stars drift outwards with the speed, stretch into streaks while speeding up,
-/// and go soft behind a band of frosted glass near the edge. Stands still at a standstill.
+/// The night sky behind the number. The stars drift outwards with the speed and stretch into streaks while speeding up.
+/// The middle is a soft ring of haze with the stars out of focus; towards the edge they get sharp and crowded.
+/// Stands still at a standstill.
 struct Stars: View {
     let kmh: Double
     let accel: Double
@@ -322,14 +324,21 @@ struct Stars: View {
                 ])
                 context.fill(Path(ellipseIn: CGRect(origin: .zero, size: size)), with: .radialGradient(sky, center: mid, startRadius: 0, endRadius: r))
 
+                // The ring of haze in the middle: a wide, heavily blurred band of light around a darker core.
+                context.drawLayer { haze in
+                    haze.addFilter(.blur(radius: r * 0.13))
+                    haze.stroke(Path(ellipseIn: CGRect(x: mid.x - r * 0.4, y: mid.y - r * 0.4, width: r * 0.8, height: r * 0.8)),
+                                with: .color(Color(red: 0.36, green: 0.52, blue: 1).opacity(0.34)), lineWidth: r * 0.26)
+                }
+
                 func draw(_ layer: inout GraphicsContext, soft: Bool) {
                     for star in Self.field {
                         let depth = (star.depth + flow.travel).truncatingRemainder(dividingBy: 1)   // 0 = far off in the middle, 1 = at the edge
-                        let away = pow(depth, 0.7)
-                        guard (away > 0.8) == soft else { continue }
-                        let dot = r * 0.006 * star.size * (0.5 + away) * (soft ? 1.7 : 1)
-                        let fade = min(1, depth * 6) * min(1, (1 - depth) * 15)     // appears in the middle, slips away at the edge
-                        let colour = Color(red: 0.72, green: 0.86, blue: 1).opacity(star.shine * fade * (soft ? 0.7 : 1))
+                        let away = pow(depth, 0.45)                 // crowds the stars towards the edge
+                        guard (away < 0.55) == soft else { continue }
+                        let dot = r * 0.006 * star.size * (0.5 + away) * (soft ? 1.6 : 1)
+                        let fade = min(1, depth * 12) * min(1, (1 - depth) * 15)    // appears in the middle, slips away at the edge
+                        let colour = Color(red: 0.72, green: 0.86, blue: 1).opacity(star.shine * fade * (soft ? 0.55 : 1))
                         let x = cos(star.angle), y = sin(star.angle)
                         let head = CGPoint(x: mid.x + x * away * r, y: mid.y + y * away * r)
                         if flow.streak > 0.03 {
@@ -343,17 +352,11 @@ struct Stars: View {
                         }
                     }
                 }
+                context.drawLayer { blurred in
+                    blurred.addFilter(.blur(radius: r * 0.02))
+                    draw(&blurred, soft: true)
+                }
                 draw(&context, soft: false)
-                // The frosted band: a faint lighter ring with soft edges, and the stars under it out of focus.
-                context.drawLayer { haze in
-                    haze.addFilter(.blur(radius: r * 0.06))
-                    haze.stroke(Path(ellipseIn: CGRect(x: mid.x - r * 0.9, y: mid.y - r * 0.9, width: r * 1.8, height: r * 1.8)),
-                                with: .color(.white.opacity(0.07)), lineWidth: r * 0.16)
-                }
-                context.drawLayer { glass in
-                    glass.addFilter(.blur(radius: r * 0.012))
-                    draw(&glass, soft: true)
-                }
             }
         }
         .clipShape(Circle())
