@@ -34,5 +34,9 @@ print(phones[0] if phones else "")')
   xcrun simctl launch "$SIM" "$ID" -page 0 -limit 15       # same ride, colour change set to 15 km/h
   sleep 10
   xcrun simctl io "$SIM" screenshot results/page1-fast.png
+  xcrun simctl terminate "$SIM" "$ID"
+  xcrun simctl launch "$SIM" "$ID" -page 0 -demoAccel 2.5  # the speeding-up look
+  sleep 10
+  xcrun simctl io "$SIM" screenshot results/page1-accel.png
 } > results/shot.txt 2>&1
 exit 0

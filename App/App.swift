@@ -173,9 +173,10 @@ struct MainPage: View {
 
     var body: some View {
         let hit = ride.location.flatMap { nearest(store.places, lat: $0.coordinate.latitude, lng: $0.coordinate.longitude) }
-        let waiting = store.places.isEmpty ? "–" : "…"      // no stars yet, or no GPS position yet
+        // "demoAccel" is only set by the automatic simulator pictures, to show the speeding-up look.
+        let accel = max(ride.accel, UserDefaults.standard.double(forKey: "demoAccel"))
         VStack(spacing: 10) {
-            SlidingDial(kmh: ride.kmh, hot: ride.kmh > limit, badge: hit.map { String(format: "%.0f", $0.metres) } ?? waiting)
+            SlidingDial(kmh: ride.kmh, hot: ride.kmh > limit, accel: accel)
             HStack(spacing: 10) {
                 Stat("Trip", String(format: "%.2f km", ride.distance / 1000))
                 Stat("Ride time", span(ride.rideTime))
@@ -184,7 +185,6 @@ struct MainPage: View {
                 Stat("Top", String(format: "%.1f km/h", ride.topKmh))
                 Stat("Average", String(format: "%.1f km/h", ride.rideTime > 0 ? ride.distance / ride.rideTime * 3.6 : 0))
             }
-            Stat("Nearest star", hit?.place.name ?? (store.places.isEmpty ? "none yet" : "…"))
             Text(ride.denied ? "Location is switched off for this app. Turn it on in Settings." : note)
                 .font(.footnote).foregroundStyle(.secondary).lineLimit(2)
                 .frame(maxWidth: .infinity, minHeight: 18)
@@ -196,6 +196,10 @@ struct MainPage: View {
                     .background(Color.red, in: RoundedRectangle(cornerRadius: 28))
             }
             .accessibilityHint("Opens the route to the nearest starred place")
+            Text(hit.map { String(format: "Nearest star: %.0f m · ", $0.metres) + $0.place.name }
+                 ?? (store.places.isEmpty ? "No starred places yet" : "Nearest star: … m"))
+                .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                .lineLimit(1).minimumScaleFactor(0.7)
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 44)       // room for the page dots
@@ -213,52 +217,52 @@ struct SlidingDial: View {
     @AppStorage("flipSlide") private var flip = false
     let kmh: Double
     let hot: Bool
-    let badge: String
+    let accel: Double
 
     var body: some View {
         // Sideways force in g = speed × turning rate ÷ gravity. The dial goes to the outside of the corner,
         // like the rider's body; 0.4 g is the full slide.
         let g = kmh / 3.6 * motion.turn / 9.81
         let push = max(-1, min(1, -g / 0.4)) * (flip ? -1 : 1)
-        Dial(kmh: kmh, hot: hot, push: push, badge: badge)
+        Dial(kmh: kmh, hot: hot, push: push, accel: accel)
             .padding(.horizontal, 40)
             .offset(x: push * 40)
     }
 }
 
-/// Rim, speed ring, night-sky disc with the number, and a small badge with the metres to the nearest starred place.
+/// Rim, glowing speed ring and the night-sky disc with the number.
 struct Dial: View {
     let kmh: Double
     let hot: Bool
     var push = 0.0              // −1…1 sideways shove: the inside floats a little within the rim
-    var badge = "…"
-    private let full = 70.0             // km/h at which the ring is full
-    private let sweep = 308.0 / 360     // the ring starts and ends at the badge
+    var accel = 0.0             // m/s²; speeding up makes the ring glow harder
+    private let full = 70.0     // km/h at which the ring has gone all the way round
 
     private static let rim = Color(red: 0.15, green: 0.19, blue: 0.28)
-    private static let track = Color(red: 0.10, green: 0.13, blue: 0.20)
+    private static let track = Color(red: 0.09, green: 0.12, blue: 0.19)
     private static let label = Color(red: 0.56, green: 0.61, blue: 0.75)
-    private static let badgeRim = Color(red: 0.25, green: 0.32, blue: 0.43)
-    private static let badgeFill = Color(red: 0.04, green: 0.05, blue: 0.09)
-    private static let cool = [Color(red: 0.16, green: 0.45, blue: 0.98), Color(red: 0.49, green: 0.89, blue: 1)]
-    private static let warm = [Color.red, Color.orange]
+    // Top of the dial first, bottom second.
+    private static let cool = [Color(red: 0.12, green: 0.40, blue: 1), Color(red: 0.42, green: 0.86, blue: 1)]
+    private static let warm = [Color(red: 1, green: 0.18, blue: 0.38), Color(red: 1, green: 0.56, blue: 0.72)]
 
     var body: some View {
         GeometryReader { geo in
             let d = min(geo.size.width, geo.size.height)       // every size below is a share of the dial's width
             let ring = d * 0.07
+            let colours = hot ? Self.warm : Self.cool
+            let boost = max(0, min(1, accel / 2.5))             // 0…1, full at 2.5 m/s²
             ZStack {
-                Circle().fill(Self.rim)
-                    .shadow(color: Color(red: 0.1, green: 0.3, blue: 0.9).opacity(0.3), radius: d * 0.08)
+                Circle().strokeBorder(Self.rim, lineWidth: d * 0.035)
+                    .shadow(color: colours[0].opacity(0.3 + 0.4 * boost), radius: d * 0.08)
                 ZStack {
                     Circle().fill(Self.track)
-                    Circle().trim(from: 0, to: sweep * min(kmh / full, 1))
-                        .rotation(.degrees(65))             // start at about 5 o'clock, next to the badge; the colours stay upright
-                        .stroke(LinearGradient(colors: hot ? Self.warm : Self.cool, startPoint: .top, endPoint: .bottom),
-                                style: StrokeStyle(lineWidth: ring))
+                    Circle().trim(from: 0, to: min(kmh / full, 1))
+                        .rotation(.degrees(90))             // starts at the bottom; the colours stay upright
+                        .stroke(LinearGradient(colors: colours, startPoint: .top, endPoint: .bottom), style: StrokeStyle(lineWidth: ring))
                         .padding(ring / 2)
+                        .shadow(color: colours[1].opacity(0.45 + 0.5 * boost), radius: ring * (0.3 + 0.6 * boost))
                         .animation(.linear(duration: 1), value: kmh)        // GPS sends one speed a second; glide between them
-                    Stars().padding(ring)
+                    Stars(kmh: kmh, accel: accel).padding(ring)
                     Text("km / h")
                         .font(.system(size: d * 0.05))
                         .foregroundStyle(Self.label)
@@ -266,53 +270,87 @@ struct Dial: View {
                     Text(String(format: "%.1f", kmh))
                         .font(.system(size: d * 0.29, weight: .medium))
                         .lineLimit(1).minimumScaleFactor(0.5)
-                        .foregroundStyle(hot ? Color.orange : Color.white)
+                        .foregroundStyle(.white)
                         .frame(width: d * 0.66)
                 }
-                .padding(d * 0.045)
+                .padding(d * 0.047)         // a hair more than the rim, which leaves the thin dark line between them
                 .offset(x: push * d * 0.03)
-
-                VStack(spacing: 0) {
-                    Text(badge).font(.system(size: d * 0.075, weight: .medium)).lineLimit(1).minimumScaleFactor(0.5)
-                    Text("m").font(.system(size: d * 0.036, weight: .medium))
-                }
-                .foregroundStyle(.white)
-                .padding(.horizontal, d * 0.02)
-                .frame(width: d * 0.24, height: d * 0.24)
-                .background(Circle().fill(Self.badgeFill))
-                .padding(d * 0.035)
-                .background(Circle().fill(Self.badgeRim))
-                .offset(x: d * 0.29, y: d * 0.27)
+                .animation(.easeOut(duration: 0.6), value: boost)
             }
             .frame(width: d, height: d)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .aspectRatio(1, contentMode: .fit)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(String(format: "%.0f kilometres per hour, nearest starred place %@ metres", kmh, badge))
+        .accessibilityLabel(String(format: "%.0f kilometres per hour", kmh))
     }
 }
 
-/// The night-sky disc behind the number. Always the same stars, drawn once.
+/// The night sky behind the number. The stars drift outwards with the speed, stretch into streaks while speeding up,
+/// and go soft behind a band of frosted glass near the edge. Stands still at a standstill.
 struct Stars: View {
+    let kmh: Double
+    let accel: Double
+    @State private var flow = Flow()
+
+    final class Flow { var travel = 0.0, streak = 0.0, last: Date? }
+
+    // Always the same sky: a fixed recipe for "random" numbers instead of real chance.
+    private static let field: [(angle: Double, depth: Double, size: Double, shine: Double)] = {
+        var seed: UInt64 = 42
+        func roll() -> Double {
+            seed = seed &* 6364136223846793005 &+ 1442695040888963407
+            return Double(seed >> 11) / 9007199254740992
+        }
+        return (0..<260).map { _ in (roll() * 2 * .pi, roll(), 0.5 + roll(), 0.35 + 0.65 * roll()) }
+    }()
+
     var body: some View {
-        Canvas { context, size in
-            let r = min(size.width, size.height) / 2
-            let sky = Gradient(colors: [Color(red: 0.13, green: 0.21, blue: 0.54), Color(red: 0.04, green: 0.07, blue: 0.20)])
-            context.fill(Path(ellipseIn: CGRect(origin: .zero, size: size)),
-                         with: .radialGradient(sky, center: CGPoint(x: size.width / 2, y: size.height * 0.4), startRadius: 0, endRadius: r * 1.15))
-            var seed: UInt64 = 42
-            func roll() -> Double {         // fixed recipe for "random" numbers, so the sky is the same every time
-                seed = seed &* 6364136223846793005 &+ 1442695040888963407
-                return Double(seed >> 11) / 9007199254740992
-            }
-            for _ in 0..<320 {
-                let angle = roll() * 2 * .pi
-                let away = pow(roll(), 0.4) * r * 0.97          // more stars towards the edge
-                let dot = r * (0.003 + 0.013 * pow(roll(), 3))  // mostly tiny, a few bigger
-                let spot = CGRect(x: size.width / 2 + cos(angle) * away - dot, y: size.height / 2 + sin(angle) * away - dot,
-                                  width: dot * 2, height: dot * 2)
-                context.fill(Path(ellipseIn: spot), with: .color(Color(red: 0.72, green: 0.86, blue: 1).opacity(0.25 + 0.7 * roll())))
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: kmh == 0)) { tick in
+            Canvas { context, size in
+                let step = min(0.1, flow.last.map { tick.date.timeIntervalSince($0) } ?? 0)
+                flow.last = tick.date
+                flow.travel += step * kmh / 400                 // at 40 km/h a star takes about 10 s from the middle to the edge
+                flow.streak += (max(0, min(1, accel / 2.5)) - flow.streak) * min(1, step * 4)
+
+                let r = min(size.width, size.height) / 2
+                let mid = CGPoint(x: size.width / 2, y: size.height / 2)
+                let sky = Gradient(stops: [
+                    .init(color: Color(red: 0.05, green: 0.09, blue: 0.28), location: 0),
+                    .init(color: Color(red: 0.13, green: 0.22, blue: 0.56), location: 0.6),
+                    .init(color: Color(red: 0.04, green: 0.07, blue: 0.22), location: 1),
+                ])
+                context.fill(Path(ellipseIn: CGRect(origin: .zero, size: size)), with: .radialGradient(sky, center: mid, startRadius: 0, endRadius: r))
+
+                func draw(_ layer: inout GraphicsContext, soft: Bool) {
+                    for star in Self.field {
+                        let depth = (star.depth + flow.travel).truncatingRemainder(dividingBy: 1)   // 0 = far off in the middle, 1 = at the edge
+                        let away = pow(depth, 0.7)
+                        guard (away > 0.8) == soft else { continue }
+                        let dot = r * 0.006 * star.size * (0.5 + away) * (soft ? 1.7 : 1)
+                        let fade = min(1, depth * 6) * min(1, (1 - depth) * 15)     // appears in the middle, slips away at the edge
+                        let colour = Color(red: 0.72, green: 0.86, blue: 1).opacity(star.shine * fade * (soft ? 0.7 : 1))
+                        let x = cos(star.angle), y = sin(star.angle)
+                        let head = CGPoint(x: mid.x + x * away * r, y: mid.y + y * away * r)
+                        if flow.streak > 0.03 {
+                            let tail = away * r * (1 - 0.22 * flow.streak)
+                            var line = Path()
+                            line.move(to: CGPoint(x: mid.x + x * tail, y: mid.y + y * tail))
+                            line.addLine(to: head)
+                            layer.stroke(line, with: .color(colour), style: StrokeStyle(lineWidth: dot * 1.6, lineCap: .round))
+                        } else {
+                            layer.fill(Path(ellipseIn: CGRect(x: head.x - dot, y: head.y - dot, width: dot * 2, height: dot * 2)), with: .color(colour))
+                        }
+                    }
+                }
+                draw(&context, soft: false)
+                // The frosted band: a faint lighter ring, and the stars under it out of focus.
+                context.stroke(Path(ellipseIn: CGRect(x: mid.x - r * 0.9, y: mid.y - r * 0.9, width: r * 1.8, height: r * 1.8)),
+                               with: .color(.white.opacity(0.05)), lineWidth: r * 0.2)
+                context.drawLayer { glass in
+                    glass.addFilter(.blur(radius: r * 0.012))
+                    draw(&glass, soft: true)
+                }
             }
         }
         .clipShape(Circle())

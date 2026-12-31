@@ -5,6 +5,7 @@ import UIKit
 
 final class Ride: NSObject, ObservableObject, CLLocationManagerDelegate {
     @Published var kmh = 0.0
+    @Published var accel = 0.0      // m/s², from how the GPS speed changes; + = speeding up
     @Published var location: CLLocation?
     @Published var heading: Double?
     @Published var denied = false
@@ -51,12 +52,15 @@ final class Ride: NSObject, ObservableObject, CLLocationManagerDelegate {
             guard fix.horizontalAccuracy >= 0, fix.horizontalAccuracy <= 50, fix.timestamp.timeIntervalSinceNow > -10 else { continue }
             // GPS wobbles a little at a standstill; under 1 km/h counts as standing. Speed is negative when unknown.
             let now = fix.speed > 0.3 ? fix.speed * 3.6 : 0
-            if let last, now > 0 {
-                let gap = fix.timestamp.timeIntervalSince(last.timestamp)
-                if gap > 0, gap < 5 {               // a longer gap means the app was in the background
+            // A gap of 5 s or more means the app was in the background: nothing is counted across it.
+            if let last, case let gap = fix.timestamp.timeIntervalSince(last.timestamp), gap > 0, gap < 5 {
+                if now > 0 {
                     distance += fix.distance(from: last)
                     rideTime += gap
                 }
+                accel += ((now - kmh) / 3.6 / gap - accel) * 0.6       // lightly smoothed, GPS speed is a bit jumpy
+            } else {
+                accel = 0
             }
             topKmh = max(topKmh, now)
             sprint.feed(kmh: now, at: fix.timestamp.timeIntervalSinceReferenceDate)
