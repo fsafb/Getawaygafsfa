@@ -1,0 +1,105 @@
+// The iPhone's sensors: GPS for speed, position and the trip numbers; the motion sensor for cornering and lean.
+import CoreLocation
+import CoreMotion
+import UIKit
+
+final class Ride: NSObject, ObservableObject, CLLocationManagerDelegate {
+    @Published var kmh = 0.0
+    @Published var location: CLLocation?
+    @Published var heading: Double?
+    @Published var denied = false
+    @Published var sprint = Sprint()
+    // The trip survives closing the app; "Reset trip" clears it.
+    @Published var distance = UserDefaults.standard.double(forKey: "tripMetres")
+    @Published var rideTime = UserDefaults.standard.double(forKey: "tripSeconds")
+    @Published var topKmh = UserDefaults.standard.double(forKey: "tripTop")
+
+    private let manager = CLLocationManager()
+    private var last: CLLocation?
+
+    /// Best position there is right now, even an older one, so PANIC still works before the first fresh fix.
+    var lastKnown: CLLocation? { location ?? manager.location }
+
+    func start() {
+        manager.delegate = self
+        manager.desiredAccuracy = kCLLocationAccuracyBestForNavigation
+        manager.activityType = .otherNavigation
+        manager.requestWhenInUseAuthorization()
+        manager.startUpdatingLocation()
+        manager.startUpdatingHeading()
+        UIDevice.current.isBatteryMonitoringEnabled = true
+    }
+
+    func resetTrip() {
+        distance = 0; rideTime = 0; topKmh = 0
+        saveTrip()
+    }
+
+    private func saveTrip() {
+        UserDefaults.standard.set(distance, forKey: "tripMetres")
+        UserDefaults.standard.set(rideTime, forKey: "tripSeconds")
+        UserDefaults.standard.set(topKmh, forKey: "tripTop")
+    }
+
+    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        denied = manager.authorizationStatus == .denied || manager.authorizationStatus == .restricted
+    }
+
+    func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        for fix in locations {
+            // Skip fixes that are vague (worse than 50 m) or left over from before the app was opened.
+            guard fix.horizontalAccuracy >= 0, fix.horizontalAccuracy <= 50, fix.timestamp.timeIntervalSinceNow > -10 else { continue }
+            // GPS wobbles a little at a standstill; under 1 km/h counts as standing. Speed is negative when unknown.
+            let now = fix.speed > 0.3 ? fix.speed * 3.6 : 0
+            if let last, now > 0 {
+                let gap = fix.timestamp.timeIntervalSince(last.timestamp)
+                if gap > 0, gap < 5 {               // a longer gap means the app was in the background
+                    distance += fix.distance(from: last)
+                    rideTime += gap
+                }
+            }
+            topKmh = max(topKmh, now)
+            sprint.feed(kmh: now, at: fix.timestamp.timeIntervalSinceReferenceDate)
+            kmh = now
+            last = fix
+            location = fix
+        }
+        saveTrip()
+    }
+
+    func locationManager(_ manager: CLLocationManager, didUpdateHeading newHeading: CLHeading) {
+        heading = newHeading.trueHeading >= 0 ? newHeading.trueHeading : newHeading.magneticHeading
+    }
+
+    func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {}
+}
+
+final class Motion: ObservableObject {
+    @Published var turn = 0.0       // how fast the bike is turning, radians a second, + = to the right
+    @Published var lean = 0.0       // degrees, + = leaning right
+
+    private let manager = CMMotionManager()
+    private var rawLean = 0.0
+    private var leanZero = UserDefaults.standard.double(forKey: "leanZero")
+
+    func start() {
+        guard manager.isDeviceMotionAvailable, !manager.isDeviceMotionActive else { return }
+        manager.deviceMotionUpdateInterval = 1.0 / 30
+        manager.startDeviceMotionUpdates(to: .main) { [weak self] motion, _ in
+            guard let self, let motion else { return }
+            let down = motion.gravity, spin = motion.rotationRate
+            // Spin around the "down" direction is the turning of the bike, however the phone is mounted or tilted.
+            let yaw = spin.x * down.x + spin.y * down.y + spin.z * down.z
+            self.turn += (yaw - self.turn) * 0.15           // smoothed so handlebar wobble doesn't shake the dial
+            // Lean = how far the phone's left-right axis dips. Assumes the phone is mounted upright (portrait).
+            self.rawLean = asin(max(-1, min(1, down.x))) * 180 / .pi
+            self.lean = self.rawLean - self.leanZero
+        }
+    }
+
+    /// Calls the current position "upright", for a mount that doesn't sit perfectly level.
+    func zeroLean() {
+        leanZero = rawLean
+        UserDefaults.standard.set(leanZero, forKey: "leanZero")
+    }
+}

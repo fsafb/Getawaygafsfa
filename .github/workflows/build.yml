@@ -1,0 +1,69 @@
+name: Build
+
+# Checks the logic, builds the app on a Mac, takes pictures of it in an iPhone simulator on a pretend ride,
+# and saves the results (Getaway.ipa, the pictures, the build messages) on the branch "ci-results".
+on:
+  push:
+    branches: [main, "build-*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash     # so a failing command in front of "| tee" still fails the step
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the logic
+        run: |
+          mkdir -p results
+          swiftc App/Logic.swift Tests/main.swift -o check
+          ./check | tee results/check.txt
+
+      - name: Make the Xcode project
+        run: |
+          brew list xcodegen > /dev/null 2>&1 || brew install xcodegen
+          xcodegen generate
+
+      - name: Build for the iPhone
+        run: |
+          xcodebuild -project Getaway.xcodeproj -scheme Getaway -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' -derivedDataPath dd \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            CURRENT_PROJECT_VERSION=${{ github.run_number }} build > ios-build.log 2>&1 || status=$?
+          grep -E "error|warning: |BUILD (SUCCEEDED|FAILED)" ios-build.log | sort -u | head -200 > results/ios-build.txt || true
+          cat results/ios-build.txt
+          if [ -z "${status:-}" ]; then
+            mkdir Payload && cp -R dd/Build/Products/Release-iphoneos/Getaway.app Payload/
+            zip -qry results/Getaway.ipa Payload
+            ls -l results/Getaway.ipa
+          fi
+          exit ${status:-0}
+
+      - name: Pictures from the simulator
+        if: ${{ !cancelled() }}
+        run: ci/shot.sh
+
+      - name: Save the results
+        if: ${{ always() }}
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p results && cd results
+          echo "commit $GITHUB_SHA, branch $GITHUB_REF_NAME, run $GITHUB_RUN_NUMBER" > run.txt
+          git init -q -b ci-results
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A && git commit -qm "Results of run $GITHUB_RUN_NUMBER ($GITHUB_SHA)"
+          git push -f "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" ci-results

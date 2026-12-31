@@ -1,0 +1,32 @@
+# Recipe for the Xcode project. "xcodegen generate" turns it into Getaway.xcodeproj.
+name: Getaway
+options:
+  deploymentTarget:
+    iOS: "16.4"
+targets:
+  Getaway:
+    type: application
+    platform: iOS
+    scheme: {}                # makes the shared scheme the build asks for
+    sources:
+      - path: App
+    info:
+      path: Generated/Info.plist
+      properties:
+        CFBundleDisplayName: Getaway
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSRequiresIPhoneOS: true
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UIRequiresFullScreen: true
+        ITSAppUsesNonExemptEncryption: false
+        NSLocationWhenInUseUsageDescription: Your position gives the speed, the trip numbers and the nearest starred place.
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.getaway.Getaway
+        MARKETING_VERSION: "0.1"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: NO

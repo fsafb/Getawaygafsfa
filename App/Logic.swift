@@ -1,0 +1,145 @@
+// Everything that needs no iPhone: places, distances, reading Google's files and links, the 0–25 timer.
+// Kept free of Apple-only frameworks so Tests/main.swift can check it on any computer.
+import Foundation
+
+struct Place: Codable, Identifiable, Equatable {
+    var id = UUID()
+    var name: String
+    var lat: Double
+    var lng: Double
+}
+
+/// Straight-line metres between two points on the globe.
+func metres(_ lat1: Double, _ lng1: Double, _ lat2: Double, _ lng2: Double) -> Double {
+    let rad = Double.pi / 180
+    let a = pow(sin((lat2 - lat1) * rad / 2), 2) + cos(lat1 * rad) * cos(lat2 * rad) * pow(sin((lng2 - lng1) * rad / 2), 2)
+    return 2 * 6_371_000 * asin(min(1, sqrt(a)))
+}
+
+func nearest(_ places: [Place], lat: Double, lng: Double) -> (place: Place, metres: Double)? {
+    places.map { (place: $0, metres: metres(lat, lng, $0.lat, $0.lng)) }.min { $0.metres < $1.metres }
+}
+
+/// The old list plus every new place that isn't already in it (closer than 15 m counts as the same place).
+func merged(_ old: [Place], with new: [Place]) -> [Place] {
+    var all = old
+    for p in new where !all.contains(where: { metres($0.lat, $0.lng, p.lat, p.lng) < 15 }) { all.append(p) }
+    return all
+}
+
+// MARK: Google Takeout
+
+struct NotSavedPlaces: Error {}
+
+/// Reads "Saved Places.json" from Google Takeout (both the current and the older field names).
+/// Entries Google exported without a position come back as links to look up.
+func parseTakeout(_ data: Data) throws -> (places: [Place], links: [(name: String, url: String)]) {
+    guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+          let features = root["features"] as? [[String: Any]] else { throw NotSavedPlaces() }
+    var places: [Place] = [], links: [(name: String, url: String)] = []
+    for feature in features {
+        let props = feature["properties"] as? [String: Any] ?? [:]
+        let loc = (props["location"] ?? props["Location"]) as? [String: Any] ?? [:]
+        let texts = [loc["name"], loc["Business Name"], props["Title"], loc["address"], loc["Address"]]
+        let name = texts.compactMap { $0 as? String }.first { !$0.isEmpty } ?? "Starred place"
+        let url = (props["google_maps_url"] ?? props["Google Maps URL"]) as? String
+
+        // GeoJSON order is longitude, latitude. Google writes 0, 0 when it doesn't know the position.
+        let pair = (feature["geometry"] as? [String: Any])?["coordinates"] as? [Any] ?? []
+        var lng = pair.count == 2 ? number(pair[0]) : nil, lat = pair.count == 2 ? number(pair[1]) : nil
+        if !valid(lat, lng), let geo = loc["Geo Coordinates"] as? [String: Any] {
+            lat = number(geo["Latitude"]); lng = number(geo["Longitude"])
+        }
+        if !valid(lat, lng), let url, let found = coordinates(inLink: url) { lat = found.lat; lng = found.lng }
+
+        if valid(lat, lng), let lat, let lng { places.append(Place(name: name, lat: lat, lng: lng)) }
+        else if let url { links.append((name, url)) }
+    }
+    return (places, links)
+}
+
+private func number(_ value: Any?) -> Double? {
+    (value as? NSNumber)?.doubleValue ?? (value as? String).flatMap(Double.init)
+}
+
+private func valid(_ lat: Double?, _ lng: Double?) -> Bool {
+    guard let lat, let lng else { return false }
+    return abs(lat) <= 90 && abs(lng) <= 180 && (lat != 0 || lng != 0)
+}
+
+// MARK: Google Maps links
+
+/// The first Google Maps link in a piece of copied text.
+func mapsLink(in text: String) -> String? {
+    for word in text.split(whereSeparator: { $0 == " " || $0 == "\n" }) {
+        guard let parts = URLComponents(string: String(word)), let host = parts.host?.lowercased(),
+              parts.scheme == "https" || parts.scheme == "http" else { continue }
+        let google = host == "google.com" || host.hasPrefix("www.google.") || host.hasPrefix("maps.google.")
+        if host == "maps.app.goo.gl" || (host == "goo.gl" && parts.path.hasPrefix("/maps"))
+            || (google && (parts.path.hasPrefix("/maps") || host.hasPrefix("maps."))) { return String(word) }
+    }
+    return nil
+}
+
+private let num = #"(-?\d{1,3}\.\d+)"#
+// The place itself, most trustworthy first. "%2C" is a comma that is still web-encoded (inside page text).
+private let exactPatterns = [
+    "!3d\(num)!4d\(num)",
+    #"[?&](?:q|ll|query|destination|daddr|center)=\#(num)(?:,|%2C)\+?\#(num)"#,
+    #"/maps/search/\#(num),\+?\#(num)"#,
+]
+// Only the middle of the map that was on screen, which can sit a little beside the place.
+private let loosePattern = "@\(num),\(num)"
+
+/// A position written into a Google Maps page's text.
+func coordinates(in text: String, loose: Bool = false) -> (lat: Double, lng: Double)? {
+    let ns = text as NSString
+    for pattern in loose ? [loosePattern] : exactPatterns {
+        guard let re = try? NSRegularExpression(pattern: pattern) else { continue }
+        for m in re.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+            let lat = Double(ns.substring(with: m.range(at: 1))), lng = Double(ns.substring(with: m.range(at: 2)))
+            if valid(lat, lng), let lat, let lng { return (lat, lng) }
+        }
+    }
+    return nil
+}
+
+/// A position written into a Google Maps link. Google's cookie-consent page (shown in the EU) wraps the real link
+/// web-encoded inside its own, so the link is decoded first.
+func coordinates(inLink link: String, loose: Bool = false) -> (lat: Double, lng: Double)? {
+    coordinates(in: link.removingPercentEncoding ?? link, loose: loose)
+}
+
+/// The place's name, if the link carries one (…/maps/place/Name/…).
+func placeName(inLink link: String) -> String? {
+    let plain = link.removingPercentEncoding ?? link
+    guard let start = plain.range(of: "/maps/place/")?.upperBound else { return nil }
+    let name = plain[start...].prefix { !"/@?&".contains($0) }.replacingOccurrences(of: "+", with: " ")
+    return name.isEmpty ? nil : (name.removingPercentEncoding ?? name)
+}
+
+// MARK: 0–25 km/h timer
+
+/// Arms at a standstill, starts when the wheels roll, stops when the target speed is reached.
+struct Sprint {
+    var target = 25.0
+    private(set) var running = false
+    private(set) var result: Double?
+    private var armed = false, start = 0.0, lastKmh = 0.0, lastTime = 0.0
+
+    // shortcut: GPS reports speed about once a second, so the result is good to roughly half a second;
+    // time the launch with the motion sensor if that ever isn't enough.
+    mutating func feed(kmh: Double, at time: TimeInterval) {
+        defer { lastKmh = kmh; lastTime = time }
+        if kmh < 1 { armed = true; running = false; return }
+        if armed {
+            armed = false; running = true
+            start = (lastTime + time) / 2       // rolling began somewhere between the last two readings
+        }
+        if running, kmh >= target {
+            let part = (target - lastKmh) / (kmh - lastKmh)     // where between the two readings the target was crossed
+            result = lastTime + (time - lastTime) * part - start
+            running = false
+        }
+    }
+}

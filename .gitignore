@@ -1,0 +1,8 @@
+Getaway.xcodeproj/
+Generated/
+dd/
+results/
+Payload/
+check
+*.log
+.DS_Store
