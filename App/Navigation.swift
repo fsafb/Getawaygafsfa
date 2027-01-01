@@ -103,14 +103,20 @@ struct NavScreen: View {
             Color.black.ignoresSafeArea()
             if let guide = nav.guide {
                 GeometryReader { geo in
-                    // The rider is always the map's middle. The map hangs below the screen's edge, so that middle sits
-                    // at 64 % of the height: more road ahead, and clear of the panel at the bottom.
+                    // The rider is always the map's middle, placed at 64 % of the height: more road ahead, and clear of
+                    // the panel at the bottom. Apple's own tilted map puts up 3D buildings that hide the route, and they
+                    // can't be switched off, so this is the flat map, leaned back here. Being leaned back it has to reach
+                    // far beyond the screen; drawing it at two thirds and enlarging it saves the battery.
                     ZStack {
                         FollowMap(route: guide.route, along: guide.along, now: nav.now)
-                            .frame(height: geo.size.height * 1.28)
+                            .frame(width: 520, height: 1450)
+                            .scaleEffect(1.5)
+                            .rotation3DEffect(.degrees(45), axis: (x: 1, y: 0, z: 0), perspective: 1.45)
                         RiderMark()
                     }
                     .position(x: geo.size.width / 2, y: geo.size.height * 0.64)
+                    // The far end fades into the dark.
+                    LinearGradient(colors: [.black, .black.opacity(0)], startPoint: UnitPoint(x: 0.5, y: 0.13), endPoint: UnitPoint(x: 0.5, y: 0.36))
                 }
                 .ignoresSafeArea()
                 VStack(spacing: 0) {
@@ -234,7 +240,6 @@ struct FollowMap: UIViewRepresentable {
         look.pointOfInterestFilter = .excludingAll
         map.preferredConfiguration = look
         map.showsCompass = false
-        map.showsBuildings = false      // 3D buildings would stand in front of the route
         map.isUserInteractionEnabled = false        // it always follows; a stray touch on a handlebar must not move it
         map.delegate = context.coordinator
         return map
@@ -255,15 +260,16 @@ struct FollowMap: UIViewRepresentable {
             star.coordinate = path[path.count - 1]
             map.addAnnotation(star)
         }
-        for renderer in me.renderers.values {       // the part already ridden disappears
-            renderer.strokeStart = route.length > 0 ? along / route.length : 0
+        // The part already ridden disappears, a few metres late because the map is still gliding there.
+        for renderer in me.renderers.values {
+            renderer.strokeStart = route.length > 0 ? max(0, along - 8) / route.length : 0
             renderer.setNeedsDisplay()
         }
 
         let start = route.points[0]
         let middle = CLLocationCoordinate2D(latitude: now?.lat ?? start.lat, longitude: now?.lng ?? start.lng)
         if !me.landed {         // from high above, flying down to the rider
-            map.camera = MKMapCamera(lookingAtCenter: middle, fromDistance: 2600, pitch: 0, heading: 0)
+            map.camera = MKMapCamera(lookingAtCenter: middle, fromDistance: 6000, pitch: 0, heading: 0)
             guard now != nil else { return }
             me.landed = true
             me.flying = Date().addingTimeInterval(1.6)
@@ -273,7 +279,7 @@ struct FollowMap: UIViewRepresentable {
         // GPS sends one position a second; glide for as long, so the map never stands still in between.
         let fly = Date() < me.flying
         UIView.animate(withDuration: fly ? 1.6 : 1.05, delay: 0, options: fly ? .curveEaseInOut : [.curveLinear, .beginFromCurrentState]) {
-            map.camera = MKMapCamera(lookingAtCenter: middle, fromDistance: 420, pitch: 55, heading: now.heading)
+            map.camera = MKMapCamera(lookingAtCenter: middle, fromDistance: 1250, pitch: 0, heading: now.heading)
         }
     }
 
@@ -289,7 +295,7 @@ struct FollowMap: UIViewRepresentable {
             let renderer = MKPolylineRenderer(overlay: overlay)
             let isGlow = overlay === glow
             renderer.strokeColor = isGlow ? UIColor(red: 0.17, green: 0.45, blue: 1, alpha: 0.45) : UIColor(red: 0.36, green: 0.7, blue: 1, alpha: 1)
-            renderer.lineWidth = isGlow ? 20 : 10
+            renderer.lineWidth = isGlow ? 14 : 7
             renderer.lineCap = .round
             renderer.lineJoin = .round
             renderers[ObjectIdentifier(overlay)] = renderer

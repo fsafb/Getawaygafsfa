@@ -59,6 +59,7 @@ PY
   xcrun simctl location "$SIM" start --speed=6.5 $(cat ride.txt)
   xcrun simctl io "$SIM" recordVideo --codec=h264 --force film.mov &
   FILM=$!
+  sleep 4       # it takes a moment until it really films
   xcrun simctl launch "$SIM" "$ID" -page 0 -demoPanic 1
   for i in 1 2 3 4 5 6 7 8 9; do sleep 5; xcrun simctl io "$SIM" screenshot results/nav$i.png; done
   kill -INT $FILM; wait $FILM
