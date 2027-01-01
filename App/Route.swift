@@ -11,6 +11,12 @@ struct Turn {
 
     var isGoal: Bool { (4...6).contains(type) }
 
+    /// What the blue box says. The server's own words for the end ("You have arrived") come long before one is there.
+    func shownText(goal: String) -> String {
+        guard isGoal else { return text.trimmingCharacters(in: ["."]) }
+        return goal + (type == 5 ? " is on the right" : type == 6 ? " is on the left" : " is straight ahead")
+    }
+
     /// Name of the SF Symbol for it.
     var symbol: String {
         switch type {
@@ -139,8 +145,8 @@ struct Guide {
         var now = Now(lat: here.lat, lng: here.lng, heading: bearing(behind.lat, behind.lng, ahead.lat, ahead.lng),
                       turn: turn, toTurn: max(0, (turn?.at ?? route.length) - along), left: left,
                       seconds: route.length > 0 ? route.seconds * left / route.length : 0)
-        now.arrived = onRoute && left < 20
-        now.lost = misses >= 3          // one or two bad GPS readings don't count as a wrong turn
+        now.arrived = said.contains("end") || onRoute && left < 20        // once there it stays that way, also when riding on
+        now.lost = misses >= 3 && !now.arrived          // one or two bad GPS readings don't count as a wrong turn
 
         if now.arrived {
             if said.insert("end").inserted { now.say = "You have arrived." }

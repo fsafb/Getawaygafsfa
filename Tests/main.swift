@@ -125,6 +125,9 @@ if let route = try? Route(valhalla: answer) {
     }
     check(!back, "never jumps back")
     check(end.arrived && said.last == "You have arrived.", "arrives, last words were \(said.last ?? "none")")
+    for _ in 0..<5 { end = guide.update(lat: 48.16, lng: 11.6, accuracy: 5, speed: 7) }
+    check(end.arrived && !end.lost && end.say == nil, "riding on after arriving doesn't start it all over again")
+    check(route.turns.last?.shownText(goal: "Max") == "Max is on the right" && route.turns[1].shownText(goal: "Max") == "Turn left onto Dienerstraße", "words in the blue box")
     check(said.contains("In 200 meters, turn left onto Brienner Straße.") && said.contains("Turn left onto Brienner Straße."), "a turn is said ahead and at the turn: \(said)")
     check(said.contains("In 150 meters, your destination will be on the right."), "the star is announced")
     check(Set(said.filter { $0.contains("Freiherr") }).count == said.filter { $0.contains("Freiherr") }.count, "nothing is said twice")

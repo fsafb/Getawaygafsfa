@@ -199,7 +199,7 @@ struct NavScreen: View {
         guard let now = nav.now else { return "Waiting for GPS…" }
         if now.arrived { return "You're at \(nav.target?.name ?? "your star")" }
         if now.lost { return "Finding a new route…" }
-        return (now.turn?.text ?? "Follow the route").trimmingCharacters(in: ["."])
+        return now.turn?.shownText(goal: nav.target?.name ?? "Your star") ?? "Follow the route"
     }
 
     private func panel(_ guide: Guide) -> some View {
