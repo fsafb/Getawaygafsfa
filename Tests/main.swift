@@ -37,6 +37,18 @@ do {
     check(near(t.places.last?.lat, 48.15), "position taken from the entry's link")
     check(t.links.count == 1 && t.links.first?.name == "Only a link", "entry without a position comes back as a link")
 } catch { check(false, "Takeout threw \(error)") }
+// Positions written as degrees, minutes, seconds.
+let dms = degreesMinutesSeconds(in: "48°08'13.8\"N 11°34'31.8\"E")
+check(near(dms?.lat, 48 + 8 / 60.0 + 13.8 / 3600) && near(dms?.lng, 11 + 34 / 60.0 + 31.8 / 3600), "degrees, minutes, seconds")
+let south = degreesMinutesSeconds(in: "33° 51′ 24,5″ S, 151° 12′ 54″ E")
+check(near(south?.lat, -(33 + 51 / 60.0 + 24.5 / 3600)) && near(south?.lng, 151 + 12 / 60.0 + 54 / 3600.0), "south, decimal comma, spaces")
+check((degreesMinutesSeconds(in: "48°08'13.8\"N 11°34'31.8\"O")?.lng ?? 0) > 11.5, "German O for east")
+check((degreesMinutesSeconds(in: "40°26'46\"N 79°58'56\"W")?.lng ?? 0) < -79.9, "west is negative")
+check(degreesMinutesSeconds(in: "48°75'13.8\"N 11°34'31.8\"E") == nil, "75 minutes is not a position")
+check(degreesMinutesSeconds(in: "48°08'13.8\"N") == nil && degreesMinutesSeconds(in: "Rathaus, Marienplatz 8") == nil, "half a position or none is refused")
+let pin = "{\"features\":[{\"geometry\":{\"coordinates\":[0,0]},\"properties\":{\"google_maps_url\":\"http://maps.google.com/?cid=9\",\"location\":{\"name\":\"48°08'13.8\\\"N 11°34'31.8\\\"E\"}}}]}"
+check(near((try? parseTakeout(Data(pin.utf8)))?.places.first?.lng, 11 + 34 / 60.0 + 31.8 / 3600), "Takeout pin named after its position")
+
 check((try? parseTakeout(Data("{\"hello\":1}".utf8))) == nil, "a different JSON file is refused")
 check((try? parseTakeout(Data("not json".utf8))) == nil, "a non-JSON file is refused")
 

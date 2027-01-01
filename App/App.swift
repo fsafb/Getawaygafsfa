@@ -135,10 +135,15 @@ struct Root: View {
 
     private func openRoute(to place: Place) {
         let spot = String(format: "%.6f,%.6f", place.lat, place.lng)
+        // Only the web-style link can ask Google Maps to start navigating right away; iOS hands it straight to the app.
+        let go = URL(string: "https://www.google.com/maps/dir/?api=1&destination=\(spot)&travelmode=bicycling&dir_action=navigate")!
         let app = URL(string: "comgooglemaps://?daddr=\(spot)&directionsmode=bicycling")!
-        let web = URL(string: "https://www.google.com/maps/dir/?api=1&destination=\(spot)&travelmode=bicycling")!
-        UIApplication.shared.open(app) { opened in
-            if !opened { UIApplication.shared.open(web) }       // Google Maps app missing: same route in the browser
+        UIApplication.shared.open(go, options: [.universalLinksOnly: true]) { opened in
+            guard !opened else { return }
+            // The app didn't take the link: open it the old way (route shown, Start by hand), or in the browser without the app.
+            UIApplication.shared.open(app) { opened in
+                if !opened { UIApplication.shared.open(go) }
+            }
         }
     }
 }
@@ -248,8 +253,16 @@ struct Dial: View {
     var accel = 0.0             // m/s²; speeding up makes the ring glow harder
     private let full = 70.0     // km/h at which the ring has gone all the way round
 
-    private static let rim = Color(red: 0.15, green: 0.19, blue: 0.28)
-    private static let glass = [Color(red: 0.27, green: 0.33, blue: 0.44), Color(red: 0.11, green: 0.14, blue: 0.22)]
+    private static let rim = Color(red: 0.18, green: 0.20, blue: 0.26)
+    private static let band = Color(red: 0.12, green: 0.155, blue: 0.21)
+    // Light and shade across the ring, inner edge first: a bright outer lip and a dip in the middle make it look curved.
+    private static let curve = Gradient(stops: [
+        .init(color: .white.opacity(0.03), location: 0),
+        .init(color: .black.opacity(0.14), location: 0.45),
+        .init(color: .black.opacity(0), location: 0.8),
+        .init(color: .white.opacity(0.05), location: 0.93),
+        .init(color: .white.opacity(0.13), location: 1),
+    ])
     private static let label = Color(red: 0.56, green: 0.61, blue: 0.75)
     // Top of the dial first, bottom second.
     private static let cool = [Color(red: 0.12, green: 0.40, blue: 1), Color(red: 0.42, green: 0.86, blue: 1)]
@@ -265,14 +278,14 @@ struct Dial: View {
                 Circle().strokeBorder(Self.rim, lineWidth: d * 0.035)
                     .shadow(color: colours[0].opacity(0.3 + 0.4 * boost), radius: d * 0.08)
                 ZStack {
-                    Circle().fill(LinearGradient(colors: Self.glass, startPoint: .top, endPoint: .bottom))
-                        .overlay(Circle().strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
+                    Circle().fill(Self.band)
                     Circle().trim(from: 0, to: min(kmh / full, 1))
                         .rotation(.degrees(90))             // starts at the bottom; the colours stay upright
                         .stroke(LinearGradient(colors: colours, startPoint: .top, endPoint: .bottom), style: StrokeStyle(lineWidth: ring))
                         .padding(ring / 2)
                         .shadow(color: colours[1].opacity(0.45 + 0.5 * boost), radius: ring * (0.3 + 0.6 * boost))
                         .animation(.linear(duration: 1), value: kmh)        // GPS sends one speed a second; glide between them
+                    Circle().fill(RadialGradient(gradient: Self.curve, center: .center, startRadius: d * 0.453 - ring, endRadius: d * 0.453))
                     Stars(kmh: kmh, accel: accel).padding(ring)
                     Text("km / h")
                         .font(.system(size: d * 0.05))

@@ -59,6 +59,10 @@ func parseTakeout(_ data: Data) throws -> (places: [Place], links: [(name: Strin
             lat = number(geo["Latitude"]); lng = number(geo["Longitude"])
         }
         if !valid(lat, lng), let url, let found = coordinates(inLink: url) { lat = found.lat; lng = found.lng }
+        // A dropped pin is often just named after its own position, e.g. 48°08'13.8"N 11°34'31.8"E.
+        if !valid(lat, lng), let found = degreesMinutesSeconds(in: texts.compactMap { $0 as? String }.joined(separator: " ")) {
+            lat = found.lat; lng = found.lng
+        }
 
         if valid(lat, lng), let lat, let lng { places.append(Place(name: name, lat: lat, lng: lng)) }
         else if let url { links.append((name, url)) }
@@ -73,6 +77,23 @@ private func number(_ value: Any?) -> Double? {
 private func valid(_ lat: Double?, _ lng: Double?) -> Bool {
     guard let lat, let lng else { return false }
     return abs(lat) <= 90 && abs(lng) <= 180 && (lat != 0 || lng != 0)
+}
+
+/// A position written as degrees, minutes, seconds with compass letters: 48°08'13.8"N 11°34'31.8"E.
+/// Also takes a decimal comma and the German O for east.
+func degreesMinutesSeconds(in text: String) -> (lat: Double, lng: Double)? {
+    let pattern = #"(\d{1,3})\s*[°º]\s*(\d{1,2})\s*['′’]\s*(\d{1,2}(?:[.,]\d+)?)\s*(?:["″”]|'')?\s*([NSEWO])"#
+    guard let re = try? NSRegularExpression(pattern: pattern) else { return nil }
+    let ns = text as NSString
+    var lat: Double?, lng: Double?
+    for m in re.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+        let part = (1...4).map { ns.substring(with: m.range(at: $0)) }
+        guard let d = Double(part[0]), let min = Double(part[1]), min < 60,
+              let sec = Double(part[2].replacingOccurrences(of: ",", with: ".")), sec < 60 else { continue }
+        let value = (d + min / 60 + sec / 3600) * ("SW".contains(part[3]) ? -1 : 1)
+        if "NS".contains(part[3]) { lat = lat ?? value } else { lng = lng ?? value }
+    }
+    return valid(lat, lng) ? lat.flatMap { a in lng.map { (a, $0) } } : nil
 }
 
 // MARK: Google Maps links
