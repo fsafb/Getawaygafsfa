@@ -448,7 +448,72 @@ enum DialColour: String, CaseIterable {
     }
 }
 
-/// Rim, glowing speed ring and the night-sky disc with the number.
+/// What is inside the ring, picked on page 2.
+enum DialFace: String, CaseIterable {
+    case sky, endurance
+    var name: String { self == .sky ? "Night sky" : "Endurance" }
+}
+
+/// The inside of an old endurance racer's dial, kept as plain as the real ones: flat black, white print, one orange
+/// needle, red from the set speed on, and a small red mark that stays at the trip's top speed.
+struct Endurance: View {
+    let kmh: Double
+    let top: Double
+    let redFrom: Double
+    let sun: Bool
+    private static let full = 70.0
+    private static let red = Color(red: 0.9, green: 0.21, blue: 0.17)
+
+    /// Where a speed sits on the scale: 0 at the lower left, 70 at the lower right, three quarters of a circle.
+    private static func angle(_ kmh: Double) -> Angle { .degrees(135 + 270 * min(max(kmh, 0), full) / full) }
+
+    var body: some View {
+        GeometryReader { geo in
+            let r = min(geo.size.width, geo.size.height) / 2       // every size below is a share of the face's radius
+            let ink = sun ? Color.black : Color(white: 0.95)
+            ZStack {
+                Circle().fill(sun ? Color.white : Color(red: 0.043, green: 0.047, blue: 0.055))
+                if redFrom < Self.full {
+                    Circle().trim(from: 0, to: 0.75 * (Self.full - redFrom) / Self.full)
+                        .rotation(Self.angle(redFrom))
+                        .stroke(Self.red, lineWidth: r * 0.035)
+                        .padding(r * 0.078)
+                }
+                Canvas { context, size in
+                    let mid = CGPoint(x: size.width / 2, y: size.height / 2)
+                    for k in stride(from: 0.0, through: Self.full, by: 2) {
+                        let big = k.truncatingRemainder(dividingBy: 10) == 0
+                        let length = r * (big ? 0.11 : 0.05), width = r * (big ? 0.018 : 0.008)
+                        var mark = context
+                        mark.translateBy(x: mid.x, y: mid.y)
+                        mark.rotate(by: Self.angle(k))
+                        mark.fill(Path(CGRect(x: r * 0.94 - length, y: -width / 2, width: length, height: width)), with: .color(ink))
+                        guard big else { continue }
+                        let a = Self.angle(k).radians
+                        context.draw(Text(String(Int(k))).font(.system(size: r * 0.17, weight: .medium)).foregroundColor(k >= redFrom ? Self.red : ink),
+                                     at: CGPoint(x: mid.x + r * 0.66 * cos(a), y: mid.y + r * 0.66 * sin(a)))
+                    }
+                }
+                VStack(spacing: 0) {
+                    Text(String(format: "%.1f", kmh)).font(.system(size: r * 0.2, weight: .semibold)).monospacedDigit().foregroundStyle(ink)
+                    Text("km/h").font(.system(size: r * 0.075, weight: .semibold)).foregroundStyle(Color(white: 0.55))
+                }
+                .offset(y: r * 0.5)
+                if top > 0 {
+                    Rectangle().fill(Self.red).frame(width: r * 0.15, height: r * 0.014).offset(x: r * 0.865)
+                        .rotationEffect(Self.angle(top))
+                }
+                Rectangle().fill(Color(red: 1, green: 0.42, blue: 0.12)).frame(width: r * 1.1, height: r * 0.022).offset(x: r * 0.33)     // from a short tail to the marks
+                    .rotationEffect(Self.angle(kmh))
+                    .animation(.linear(duration: 1), value: kmh)        // GPS sends one speed a second; glide between them
+                Circle().fill(.black).frame(width: r * 0.17)
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+        }
+    }
+}
+
+/// Rim, glowing speed ring and, inside it, the night sky with the number or the needle dial.
 struct Dial: View {
     let kmh: Double
     let hot: Bool
@@ -469,6 +534,9 @@ struct Dial: View {
     ])
     private static let label = Color.pick(Color(red: 0.56, green: 0.61, blue: 0.75), .black)
     @AppStorage("dialColour") private var look = DialColour.blue
+    @AppStorage("dialFace") private var inside = DialFace.sky
+    @AppStorage("limit") private var limit = 25.0
+    @EnvironmentObject private var ride: Ride
     // Above the set speed. Top of the dial first, bottom second.
     private static let warm = [Color.pick(Color(red: 1, green: 0.18, blue: 0.38), Color(red: 0.85, green: 0, blue: 0.1)), Color.pick(Color(red: 1, green: 0.56, blue: 0.72), Color(red: 0.85, green: 0, blue: 0.1))]
 
@@ -503,21 +571,26 @@ struct Dial: View {
                         .padding(ring / 2)
                         .shadow(color: sun ? .clear : colours[1].opacity(0.45 + 0.5 * boost), radius: ring * (0.3 + 0.6 * boost))
                         .animation(.linear(duration: 1), value: kmh)        // GPS sends one speed a second; glide between them
-                    if sun {
+                    if inside == .endurance {
+                        if !sun { Circle().fill(RadialGradient(gradient: Self.curve, center: .center, startRadius: d * 0.453 - ring, endRadius: d * 0.453)) }
+                        Endurance(kmh: kmh, top: ride.topKmh, redFrom: limit, sun: sun).padding(ring)
+                    } else if sun {
                         Circle().fill(.white).padding(ring)
                     } else {
                         Circle().fill(RadialGradient(gradient: Self.curve, center: .center, startRadius: d * 0.453 - ring, endRadius: d * 0.453))
                         Stars(kmh: kmh, accel: accel, hue: hue).padding(ring)
                     }
-                    Text("km / h")
-                        .font(.system(size: d * (sun ? 0.065 : 0.05), weight: sun ? .bold : .regular))
-                        .foregroundStyle(Self.label)
-                        .offset(y: -d * 0.22)
-                    Text(String(format: "%.1f", kmh))
-                        .font(.system(size: d * 0.29, weight: sun ? .bold : .medium))
-                        .lineLimit(1).minimumScaleFactor(0.5)
-                        .foregroundStyle(sun ? Color.black : .white)
-                        .frame(width: d * 0.68)
+                    if inside == .sky {
+                        Text("km / h")
+                            .font(.system(size: d * (sun ? 0.065 : 0.05), weight: sun ? .bold : .regular))
+                            .foregroundStyle(Self.label)
+                            .offset(y: -d * 0.22)
+                        Text(String(format: "%.1f", kmh))
+                            .font(.system(size: d * 0.29, weight: sun ? .bold : .medium))
+                            .lineLimit(1).minimumScaleFactor(0.5)
+                            .foregroundStyle(sun ? Color.black : .white)
+                            .frame(width: d * 0.68)
+                    }
                 }
                 .padding(d * 0.047)         // a hair more than the rim, which leaves the thin dark line between them
                 .offset(x: push * d * 0.03)
@@ -636,6 +709,7 @@ struct MorePage: View {
     @AppStorage("flipSlide") private var flip = false
     @AppStorage("voice") private var voice = true
     @AppStorage("dialColour") private var look = DialColour.blue
+    @AppStorage("dialFace") private var inside = DialFace.sky
     @AppStorage("myName") private var myName = ""
     @AppStorage("sun") private var sun = false
     @Binding var note: String
@@ -682,6 +756,12 @@ struct MorePage: View {
                             .accessibilityLabel(colour.rawValue)
                             .accessibilityAddTraits(look == colour ? .isSelected : [])
                         }
+                    }
+                    HStack {
+                        Text("Dial")
+                        Spacer(minLength: 12)
+                        Picker("Dial", selection: $inside) { ForEach(DialFace.allCases, id: \.self) { Text($0.name) } }
+                            .pickerStyle(.segmented).frame(maxWidth: 230)
                     }
                     HStack {
                         Text("Your name for sharing")

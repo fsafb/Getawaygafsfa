@@ -272,7 +272,7 @@ struct RiderMark: View {
     }
 }
 
-/// The little guy who stands where your buddy is, hopping so you spot him.
+/// The little figure that stands where your buddy is, hopping so you spot it.
 final class BuddyView: MKAnnotationView {
     override init(annotation: MKAnnotation?, reuseIdentifier: String?) {
         super.init(annotation: annotation, reuseIdentifier: reuseIdentifier)

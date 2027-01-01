@@ -55,6 +55,9 @@ PY
   }
   look page1 10 -page 0 -parked "$PARKED"
   look page1-wide 12 -page 0 -demoWide 1 -parked "$PARKED"
+  look race 10 -page 0 -dialFace endurance -tripTop 41
+  look race-sun 10 -page 0 -dialFace endurance -tripTop 41 -sun 1
+  look race-nav 15 -page 0 -demoPanic 1 -dialFace endurance -tripTop 41
   # A buddy 130 m along the route, sent four minutes ago; pictures while riding up to him.
   xcrun simctl location "$SIM" start --speed=6.5 $(cat ride.txt)
   xcrun simctl launch "$SIM" "$ID" -page 0 -demoLink "getaway://go?lat=$(cut -d' ' -f9 ride.txt | cut -d, -f1)&lng=$(cut -d' ' -f9 ride.txt | cut -d, -f2)&name=Max&t=$(($(date +%s) - 250))"
