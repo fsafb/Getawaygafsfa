@@ -274,7 +274,6 @@ struct MainPage: View {
     @EnvironmentObject var ride: Ride
     @EnvironmentObject var store: PlaceStore
     @AppStorage("limit") private var limit = 25.0
-    @AppStorage("sun") private var sun = false
     @Environment(\.verticalSizeClass) private var height
     @State private var askFound = false
     @Binding var note: String
@@ -303,20 +302,15 @@ struct MainPage: View {
         let accel = max(ride.accel, UserDefaults.standard.double(forKey: "demoAccel"))
         return SlidingDial(kmh: ride.kmh, hot: ride.kmh > limit, accel: accel)
             .overlay(alignment: .topLeading) {
-                if store.parked == nil { corner("parkingsign", "I parked here") { park() } }
+                if store.parked == nil {
+                    Button { park() } label: {
+                        Image(systemName: "parkingsign").font(.title3.weight(.semibold)).foregroundStyle(Color.primary)
+                            .frame(width: 48, height: 48)
+                            .background(Color.card, in: Circle())
+                    }
+                    .accessibilityLabel("I parked here")
+                }
             }
-            .overlay(alignment: .topTrailing) {
-                corner(sun ? "moon.fill" : "sun.max.fill", sun ? "Turn sun mode off" : "Turn sun mode on") { sun.toggle() }
-            }
-    }
-
-    private func corner(_ symbol: String, _ name: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol).font(.title3.weight(.semibold)).foregroundStyle(Color.primary)
-                .frame(width: 48, height: 48)
-                .background(Color.card, in: Circle())
-        }
-        .accessibilityLabel(name)
     }
 
     private func park() {
