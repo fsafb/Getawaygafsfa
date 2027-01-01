@@ -56,6 +56,11 @@ PY
   look page1 10 -page 0
   look page1-parked 10 -page 0 -parked "$PARKED" -demoRain "Rain in about 20 min"
   look page1-sun 10 -page 0 -sun 1
+  look colour-purple 7 -page 0 -dialColour purple
+  look colour-green 7 -page 0 -dialColour green
+  look colour-red 7 -page 0 -dialColour red
+  look colour-pink 7 -page 0 -dialColour pink
+  look colour-rainbow 7 -page 0 -dialColour rainbow
   look page1-wide 12 -page 0 -demoWide 1 -parked "$PARKED" -demoRain "Rain in about 20 min"
   look nav 18 -page 0 -demoPanic 1
   look nav-sun 18 -page 0 -demoPanic 1 -sun 1

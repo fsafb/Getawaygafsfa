@@ -409,6 +409,23 @@ struct SlidingDial: View {
     }
 }
 
+/// The colour of the ring and the sky, picked on page 2.
+enum DialColour: String, CaseIterable {
+    case blue, purple, green, red, pink, rainbow
+
+    /// Place on the colour wheel, 0…1. Rainbow goes round it slowly, once in 40 seconds.
+    func hue(at time: Date = Date()) -> Double {
+        switch self {
+        case .blue: return 0.614
+        case .purple: return 0.72
+        case .green: return 0.41
+        case .red: return 0.985
+        case .pink: return 0.91
+        case .rainbow: return (time.timeIntervalSinceReferenceDate / 40).truncatingRemainder(dividingBy: 1)
+        }
+    }
+}
+
 /// Rim, glowing speed ring and the night-sky disc with the number.
 struct Dial: View {
     let kmh: Double
@@ -429,15 +446,28 @@ struct Dial: View {
         .init(color: .white.opacity(0.13), location: 1),
     ])
     private static let label = Color.pick(Color(red: 0.56, green: 0.61, blue: 0.75), .black)
-    // Top of the dial first, bottom second.
-    private static let cool = [Color(red: 0.12, green: 0.40, blue: 1), Color.pick(Color(red: 0.42, green: 0.86, blue: 1), Color(red: 0, green: 0.22, blue: 0.9))]
+    @AppStorage("dialColour") private var look = DialColour.blue
+    // Above the set speed. Top of the dial first, bottom second.
     private static let warm = [Color.pick(Color(red: 1, green: 0.18, blue: 0.38), Color(red: 0.85, green: 0, blue: 0.1)), Color.pick(Color(red: 1, green: 0.56, blue: 0.72), Color(red: 0.85, green: 0, blue: 0.1))]
 
     var body: some View {
+        if look == .rainbow, scheme == .dark {
+            TimelineView(.animation(minimumInterval: 1.0 / 15)) { face(hue: look.hue(at: $0.date)) }
+                .aspectRatio(1, contentMode: .fit)
+        } else {
+            face(hue: scheme == .light ? DialColour.blue.hue() : look.hue())     // sun mode keeps the blue that reads best
+        }
+    }
+
+    private func face(hue: Double) -> some View {
         GeometryReader { geo in
             let d = min(geo.size.width, geo.size.height)       // every size below is a share of the dial's width
             let ring = d * 0.07
-            let colours = hot ? Self.warm : Self.cool
+            let normal = [Color.pick(Color(hue: hue, saturation: 0.88, brightness: 1), Color(red: 0, green: 0.3, blue: 0.95)),
+                          Color.pick(Color(hue: (hue + 0.92).truncatingRemainder(dividingBy: 1), saturation: 0.55, brightness: 1), Color(red: 0, green: 0.22, blue: 0.9))]
+            // The pink-red warning wouldn't stand out from a red, pink or rainbow ring, so there it is white.
+            let plain = scheme == .dark && [.red, .pink, .rainbow].contains(look)
+            let colours = hot ? (plain ? [.white, .white] : Self.warm) : normal
             let boost = max(0, min(1, accel / 2.5))             // 0…1, full at 2.5 m/s²
             let sun = scheme == .light                          // plain black on white, no glow and no sky
             ZStack {
@@ -455,7 +485,7 @@ struct Dial: View {
                         Circle().fill(.white).padding(ring)
                     } else {
                         Circle().fill(RadialGradient(gradient: Self.curve, center: .center, startRadius: d * 0.453 - ring, endRadius: d * 0.453))
-                        Stars(kmh: kmh, accel: accel).padding(ring)
+                        Stars(kmh: kmh, accel: accel, hue: hue).padding(ring)
                     }
                     Text("km / h")
                         .font(.system(size: d * (sun ? 0.065 : 0.05), weight: sun ? .bold : .regular))
@@ -486,6 +516,7 @@ struct Dial: View {
 struct Stars: View {
     let kmh: Double
     let accel: Double
+    let hue: Double
     @State private var flow = Flow()
 
     final class Flow { var travel = 0.0, streak = 0.0, last: Date? }
@@ -511,9 +542,9 @@ struct Stars: View {
                 let r = min(size.width, size.height) / 2
                 let mid = CGPoint(x: size.width / 2, y: size.height / 2)
                 let sky = Gradient(stops: [
-                    .init(color: Color(red: 0.05, green: 0.09, blue: 0.28), location: 0),
-                    .init(color: Color(red: 0.13, green: 0.22, blue: 0.56), location: 0.6),
-                    .init(color: Color(red: 0.04, green: 0.07, blue: 0.22), location: 1),
+                    .init(color: Color(hue: hue, saturation: 0.82, brightness: 0.28), location: 0),
+                    .init(color: Color(hue: hue, saturation: 0.77, brightness: 0.56), location: 0.6),
+                    .init(color: Color(hue: hue, saturation: 0.82, brightness: 0.22), location: 1),
                 ])
                 context.fill(Path(ellipseIn: CGRect(origin: .zero, size: size)), with: .radialGradient(sky, center: mid, startRadius: 0, endRadius: r))
 
@@ -521,7 +552,7 @@ struct Stars: View {
                 context.drawLayer { haze in
                     haze.addFilter(.blur(radius: r * 0.13))
                     haze.stroke(Path(ellipseIn: CGRect(x: mid.x - r * 0.4, y: mid.y - r * 0.4, width: r * 0.8, height: r * 0.8)),
-                                with: .color(Color(red: 0.36, green: 0.52, blue: 1).opacity(0.34)), lineWidth: r * 0.26)
+                                with: .color(Color(hue: hue, saturation: 0.64, brightness: 1).opacity(0.34)), lineWidth: r * 0.26)
                 }
 
                 func draw(_ layer: inout GraphicsContext, soft: Bool) {
@@ -531,7 +562,7 @@ struct Stars: View {
                         guard (away < 0.55) == soft else { continue }
                         let dot = r * 0.006 * star.size * (0.5 + away) * (soft ? 1.6 : 1)
                         let fade = min(1, depth * 12) * min(1, (1 - depth) * 15)    // appears in the middle, slips away at the edge
-                        let colour = Color(red: 0.72, green: 0.86, blue: 1).opacity(star.shine * fade * (soft ? 0.55 : 1))
+                        let colour = Color(hue: hue, saturation: 0.25, brightness: 1).opacity(star.shine * fade * (soft ? 0.55 : 1))
                         let x = cos(star.angle), y = sin(star.angle)
                         let head = CGPoint(x: mid.x + x * away * r, y: mid.y + y * away * r)
                         if flow.streak > 0.03 {
@@ -582,6 +613,7 @@ struct MorePage: View {
     @AppStorage("limit") private var limit = 25.0
     @AppStorage("flipSlide") private var flip = false
     @AppStorage("voice") private var voice = true
+    @AppStorage("dialColour") private var look = DialColour.blue
     @AppStorage("sun") private var sun = false
     @Binding var note: String
     @State private var importing = false
@@ -610,6 +642,24 @@ struct MorePage: View {
                     Toggle("Flip the slide direction", isOn: $flip)
                     Toggle("Voice directions", isOn: $voice)
                     Toggle("Sun mode", isOn: $sun)
+                    HStack(spacing: 8) {
+                        Text("Dial colour")
+                        Spacer(minLength: 0)
+                        ForEach(DialColour.allCases, id: \.self) { colour in
+                            Button { look = colour } label: {
+                                Circle()
+                                    .fill(colour == .rainbow
+                                          ? AngularGradient(colors: stride(from: 0.0, through: 1, by: 0.125).map { Color(hue: $0, saturation: 0.8, brightness: 1) }, center: .center)
+                                          : AngularGradient(colors: [Color(hue: colour.hue(), saturation: 0.8, brightness: 1)], center: .center))
+                                    .frame(width: 26, height: 26)
+                                    .padding(5)
+                                    .overlay(Circle().strokeBorder(Color.primary, lineWidth: look == colour ? 2.5 : 0))
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(colour.rawValue)
+                            .accessibilityAddTraits(look == colour ? .isSelected : [])
+                        }
+                    }
                     Button("Reset trip", role: .destructive) { ride.resetTrip() }
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
