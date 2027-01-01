@@ -57,10 +57,13 @@ for c in text.encode():
 print(" ".join(out))
 PY
   xcrun simctl location "$SIM" start --speed=6.5 $(cat ride.txt)
-  xcrun simctl io "$SIM" recordVideo --codec=h264 --force results/nav.mp4 &
+  xcrun simctl io "$SIM" recordVideo --codec=h264 --force film.mov &
   FILM=$!
   xcrun simctl launch "$SIM" "$ID" -page 0 -demoPanic 1
   for i in 1 2 3 4 5 6 7 8 9; do sleep 5; xcrun simctl io "$SIM" screenshot results/nav$i.png; done
   kill -INT $FILM; wait $FILM
+  ls -l film.mov
+  avconvert --preset Preset960x540 --source film.mov --output results/nav.mp4 --replace     # GitHub refuses files over 100 MB
+  find results -size +40M -delete
 } > results/shot.txt 2>&1
 exit 0

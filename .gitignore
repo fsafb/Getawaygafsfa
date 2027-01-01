@@ -6,3 +6,6 @@ Payload/
 check
 *.log
 .DS_Store
+*.mov
+ride.json
+ride.txt
