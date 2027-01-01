@@ -30,7 +30,7 @@ jobs:
       - name: Check the logic
         run: |
           mkdir -p results
-          swiftc App/Logic.swift Tests/main.swift -o check
+          swiftc App/Logic.swift App/Route.swift Tests/main.swift -o check
           ./check | tee results/check.txt
 
       - name: Make the Xcode project

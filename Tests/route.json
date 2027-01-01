@@ -1,0 +1,141 @@
+{
+ "trip": {
+  "legs": [
+   {
+    "maneuvers": [
+     {
+      "type": 1,
+      "instruction": "Bike north.",
+      "verbal_transition_alert_instruction": "Bike north.",
+      "verbal_pre_transition_instruction": "Bike north. Then Turn right onto Landschaftstraße.",
+      "begin_shape_index": 0
+     },
+     {
+      "type": 10,
+      "instruction": "Turn right onto Landschaftstraße.",
+      "verbal_transition_alert_instruction": "Turn right onto Landschaftstraße.",
+      "verbal_pre_transition_instruction": "Turn right onto Landschaftstraße. Then Turn left onto Dienerstraße.",
+      "begin_shape_index": 7
+     },
+     {
+      "type": 15,
+      "instruction": "Turn left onto Dienerstraße.",
+      "verbal_transition_alert_instruction": "Turn left onto Dienerstraße.",
+      "verbal_pre_transition_instruction": "Turn left onto Dienerstraße.",
+      "begin_shape_index": 8
+     },
+     {
+      "type": 16,
+      "instruction": "Bear left onto Schrammerstraße.",
+      "verbal_transition_alert_instruction": "Bear left onto Schrammerstraße.",
+      "verbal_pre_transition_instruction": "Bear left onto Schrammerstraße.",
+      "begin_shape_index": 15
+     },
+     {
+      "type": 9,
+      "instruction": "Bear right onto Maffeistraße.",
+      "verbal_transition_alert_instruction": "Bear right onto Maffeistraße.",
+      "verbal_pre_transition_instruction": "Bear right onto Maffeistraße. Then Turn right onto Kardinal-Faulhaber-Straße.",
+      "begin_shape_index": 34
+     },
+     {
+      "type": 10,
+      "instruction": "Turn right onto Kardinal-Faulhaber-Straße.",
+      "verbal_transition_alert_instruction": "Turn right onto Kardinal-Faulhaber-Straße.",
+      "verbal_pre_transition_instruction": "Turn right onto Kardinal-Faulhaber-Straße.",
+      "begin_shape_index": 36
+     },
+     {
+      "type": 15,
+      "instruction": "Turn left onto Brienner Straße.",
+      "verbal_transition_alert_instruction": "Turn left onto Brienner Straße.",
+      "verbal_pre_transition_instruction": "Turn left onto Brienner Straße.",
+      "begin_shape_index": 46
+     },
+     {
+      "type": 10,
+      "instruction": "Turn right.",
+      "verbal_transition_alert_instruction": "Turn right.",
+      "verbal_pre_transition_instruction": "Turn right.",
+      "begin_shape_index": 55
+     },
+     {
+      "type": 8,
+      "instruction": "Continue on the cycleway.",
+      "verbal_transition_alert_instruction": "Continue on the cycleway.",
+      "verbal_pre_transition_instruction": "Continue on the cycleway.",
+      "begin_shape_index": 74
+     },
+     {
+      "type": 10,
+      "instruction": "Turn right onto Oskar-von-Miller-Ring.",
+      "verbal_transition_alert_instruction": "Turn right onto Oskar-von-Miller-Ring.",
+      "verbal_pre_transition_instruction": "Turn right onto Oskar-von-Miller-Ring.",
+      "begin_shape_index": 80
+     },
+     {
+      "type": 16,
+      "instruction": "Bear left onto the cycleway.",
+      "verbal_transition_alert_instruction": "Bear left onto the cycleway.",
+      "verbal_pre_transition_instruction": "Bear left onto the cycleway.",
+      "begin_shape_index": 88
+     },
+     {
+      "type": 8,
+      "instruction": "Continue.",
+      "verbal_transition_alert_instruction": "Continue.",
+      "verbal_pre_transition_instruction": "Continue.",
+      "begin_shape_index": 96
+     },
+     {
+      "type": 15,
+      "instruction": "Turn left onto Freiherr-von-Pechmann-Weg.",
+      "verbal_transition_alert_instruction": "Turn left onto Freiherr-von-Pechmann-Weg.",
+      "verbal_pre_transition_instruction": "Turn left onto Freiherr-von-Pechmann-Weg.",
+      "begin_shape_index": 112
+     },
+     {
+      "type": 9,
+      "instruction": "Bear right.",
+      "verbal_transition_alert_instruction": "Bear right.",
+      "verbal_pre_transition_instruction": "Bear right.",
+      "begin_shape_index": 117
+     },
+     {
+      "type": 10,
+      "instruction": "Turn right.",
+      "verbal_transition_alert_instruction": "Turn right.",
+      "verbal_pre_transition_instruction": "Turn right.",
+      "begin_shape_index": 123
+     },
+     {
+      "type": 15,
+      "instruction": "Turn left onto Carl-Theodor-Straße.",
+      "verbal_transition_alert_instruction": "Turn left onto Carl-Theodor-Straße.",
+      "verbal_pre_transition_instruction": "Turn left onto Carl-Theodor-Straße.",
+      "begin_shape_index": 127
+     },
+     {
+      "type": 16,
+      "instruction": "Bear left.",
+      "verbal_transition_alert_instruction": "Bear left.",
+      "verbal_pre_transition_instruction": "Bear left.",
+      "begin_shape_index": 178
+     },
+     {
+      "type": 5,
+      "instruction": "Your destination is on the right.",
+      "verbal_transition_alert_instruction": "Your destination will be on the right.",
+      "verbal_pre_transition_instruction": "Your destination is on the right.",
+      "begin_shape_index": 203
+     }
+    ],
+    "shape": "wfayzAwnpaU_C_AaUkJoCgAqDyAmCcAeE_Bs@YxEq]a@GkHw@aFyByNmFyCy@qOaEk@EkA\\y@bA]h@g@|Ai@hF]bEmArNqAvJsC|OsExTo@~BiArDs@lCa@rBYxCMt@wK|o@_DdRuHlc@yDbCkCLeCeEwJkJ_SmRoLwI{e@y]mCGcLoDqb@mPsl@pAqB]U~BWlDIpAE`@gAnNqAtM_BzKqFha@o@`E_D}@kA]o^{LUMSOk@g@kBoBmJaIaEkDyBuA{Ak@gAUkCQuBIaC@qACe@Es@OsCaAcDmA}GoCuEmCyAwAoB}CmAcCJ}BHyCDoIGaHEqAKsASsBEa@u@kCSiDW_HUcHi@iQeAad@QqHTaIC}AG}CAsBKiM`Kkz@d@aEjAmJn@gF`Gie@~G{h@vNmhAlN{gAZiFz@eMjGkf@ZsC{@]cCgAyCmAwBeA_CzAkLsDkA{@uDqCeUwLmCgAkDaBNwBN}J^yI|AuHyFqK}CeMkCaPqAcQaAiPWiFs@sNEqZy@}WEyIBiBYsOSoB}BiVgCaO}F{RkCyG{EsLoH}Ng@o@sJeMk_@i[cMcGuMgGeQ}IwKaEmNaJsKoFuK{F_L_IgEsDqK{HwJqGqJgGmB{@aBm@kBe@sBa@kJwAkIiAkG_@uG]aD?eDPu@Du@Cc@Kc@YmCwC[[QKOEOAO@SDkA\\gAViCl@iH`CiE~AeDvAgCnA_Bf@{B^uBJ{BA}@G{@K{@Qo@AaAKw@EoBK_GUqCQq@G"
+   }
+  ],
+  "summary": {
+   "time": 700.898,
+   "length": 3.157
+  }
+ }
+}

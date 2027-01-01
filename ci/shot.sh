@@ -40,5 +40,27 @@ print(phones[0] if phones else "")')
   xcrun simctl launch "$SIM" "$ID" -page 0 -demoAccel 2.5  # the speeding-up look
   sleep 10
   xcrun simctl io "$SIM" screenshot results/page1-accel.png
+  xcrun simctl terminate "$SIM" "$ID"
+
+  # PANIC and the navigation, riding along the real route.
+  curl -s -A "Getaway/0.1 (private iPhone app, test ride)" -H "Content-Type: application/json" https://valhalla1.openstreetmap.de/route \
+    -d '{"locations":[{"lat":48.137154,"lon":11.57549},{"lat":48.152,"lon":11.592}],"costing":"bicycle"}' > ride.json
+  python3 - > ride.txt <<'PY'
+import json
+text, out, sums, axis, value, shift = json.load(open("ride.json"))["trip"]["legs"][0]["shape"], [], [0, 0], 0, 0, 0
+for c in text.encode():
+    c -= 63; value |= (c & 31) << shift; shift += 5
+    if c < 32:
+        sums[axis] += ~(value >> 1) if value & 1 else value >> 1
+        if axis: out.append("%.6f,%.6f" % (sums[0] / 1e6, sums[1] / 1e6))
+        axis, value, shift = 1 - axis, 0, 0
+print(" ".join(out))
+PY
+  xcrun simctl location "$SIM" start --speed=6.5 $(cat ride.txt)
+  xcrun simctl io "$SIM" recordVideo --codec=h264 --force results/nav.mp4 &
+  FILM=$!
+  xcrun simctl launch "$SIM" "$ID" -page 0 -demoPanic 1
+  for i in 1 2 3 4 5 6 7 8 9; do sleep 5; xcrun simctl io "$SIM" screenshot results/nav$i.png; done
+  kill -INT $FILM; wait $FILM
 } > results/shot.txt 2>&1
 exit 0

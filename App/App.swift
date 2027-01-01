@@ -1,4 +1,4 @@
-// The screens: speedometer page with PANIC, second page with the extra gauges, settings and starred places.
+// The main screens: speedometer page with PANIC, second page with the extra gauges, settings and starred places.
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -7,6 +7,7 @@ struct GetawayApp: App {
     @StateObject private var ride = Ride()
     @StateObject private var motion = Motion()
     @StateObject private var store = PlaceStore()
+    @StateObject private var nav = Navigator()
 
     var body: some Scene {
         WindowGroup {
@@ -14,6 +15,7 @@ struct GetawayApp: App {
                 .environmentObject(ride)
                 .environmentObject(motion)
                 .environmentObject(store)
+                .environmentObject(nav)
                 .preferredColorScheme(.dark)
         }
     }
@@ -53,6 +55,7 @@ struct Root: View {
     @EnvironmentObject var ride: Ride
     @EnvironmentObject var motion: Motion
     @EnvironmentObject var store: PlaceStore
+    @EnvironmentObject var nav: Navigator
     @Environment(\.scenePhase) private var phase
     @AppStorage("page") private var page = 0
     @AppStorage("clipSeen") private var clipSeen = -1      // the clipboard content that was already offered
@@ -68,11 +71,14 @@ struct Root: View {
                 MorePage(note: $note).tag(1)
             }
             .tabViewStyle(.page)
-            if panic { PanicLights().transition(.opacity).zIndex(1) }
+            if nav.guide != nil { NavScreen(openMaps: openRoute).transition(.opacity).zIndex(1) }
+            if panic { PanicLights().transition(.opacity).zIndex(2) }
         }
         .safeAreaInset(edge: .top) { if linkOffer { offerBar } }
         .onAppear { wake() }
         .onChange(of: phase) { now in if now == .active { wake() } }
+        // "demoPanic" is only set by the automatic simulator pictures, which can't press the button.
+        .onChange(of: ride.location != nil) { ready in if ready, UserDefaults.standard.bool(forKey: "demoPanic") { firePanic() } }
     }
 
     private var offerBar: some View {
@@ -127,9 +133,17 @@ struct Root: View {
             note = "No starred places yet. Add them on the second page."; return
         }
         withAnimation(.easeOut(duration: 0.3)) { panic = true }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+        note = "Finding the route…"
+        Task { @MainActor in
+            async let found = fetchRoute(from: here, to: target)        // already on its way while the lights flash
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
             withAnimation(.easeIn(duration: 0.3)) { panic = false }
-            openRoute(to: target)
+            if let route = await found {
+                withAnimation(.easeOut(duration: 0.3)) { nav.begin(route, to: target, ride: ride) }
+            } else {
+                openRoute(to: target)       // no internet or the server is down: Google Maps instead
+            }
+            note = ""
         }
     }
 
@@ -411,6 +425,7 @@ struct MorePage: View {
     @EnvironmentObject var store: PlaceStore
     @AppStorage("limit") private var limit = 25.0
     @AppStorage("flipSlide") private var flip = false
+    @AppStorage("voice") private var voice = true
     @Binding var note: String
     @State private var importing = false
     @State private var showPlaces = false
@@ -436,6 +451,7 @@ struct MorePage: View {
                 VStack(spacing: 14) {
                     Stepper("Colour change above \(Int(limit)) km/h", value: $limit, in: 5...100, step: 5)
                     Toggle("Flip the slide direction", isOn: $flip)
+                    Toggle("Voice directions", isOn: $voice)
                     Button("Reset trip", role: .destructive) { ride.resetTrip() }
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }

@@ -1,4 +1,5 @@
-// Self-check for App/Logic.swift. Run: swiftc App/Logic.swift Tests/main.swift -o check && ./check
+// Self-check for App/Logic.swift and App/Route.swift.
+// Run from the project folder: swiftc App/Logic.swift App/Route.swift Tests/main.swift -o check && ./check
 import Foundation
 
 var failed = 0
@@ -81,6 +82,47 @@ s.feed(kmh: 27.5, at: 15)       // crosses 25 two thirds of the way from t=14 to
 check(!s.running && near(s.result, 14 + 2.0 / 3 - 10.5), "0–25 result was \(s.result ?? -1)")
 s.feed(kmh: 0, at: 20); s.feed(kmh: 10, at: 21); s.feed(kmh: 0, at: 22)
 check(!s.running && near(s.result, 14 + 2.0 / 3 - 10.5), "stopping early keeps the last result")
+
+// Navigation, with a real answer from the route server (Marienplatz to Englischer Garten).
+let answer = FileManager.default.contents(atPath: "Tests/route.json") ?? Data()
+if let route = try? Route(valhalla: answer) {
+    check(route.points.count == 204, "route has \(route.points.count) points")
+    check(abs(route.length - 3157) < 30, "route length was \(route.length), the server says 3157")
+    check(metres(route.points[203].lat, route.points[203].lng, 48.152, 11.592) < 30, "route ends at the star")
+    check(route.turns.count == 15 && route.turns.last?.isGoal == true, "\(route.turns.count) turns, setting off and carrying on left out")
+    check(route.turns[0].symbol == "arrow.turn.up.right" && route.turns[1].symbol == "arrow.turn.up.left", "turn arrows")
+
+    // Ride the whole route at 7 m/s with one reading a second.
+    var guide = Guide(route: route), said: [String] = [], back = false, last = -1.0, end = guide.update(lat: route.points[0].lat, lng: route.points[0].lng, accuracy: 5, speed: 7)
+    for d in stride(from: 0.0, through: route.length, by: 7) {
+        let p = route.point(at: d)
+        end = guide.update(lat: p.lat + 0.00004, lng: p.lng, accuracy: 5, speed: 7)      // always about 4 m beside it
+        if let say = end.say { said.append(say) }
+        if guide.along < last - 12 { back = true }
+        last = guide.along
+        check(!end.lost, "never lost on the route, was at \(d)")
+    }
+    check(!back, "never jumps back")
+    check(end.arrived && said.last == "You have arrived.", "arrives, last words were \(said.last ?? "none")")
+    check(said.contains("In 200 meters, turn left onto Brienner Straße.") && said.contains("Turn left onto Brienner Straße."), "a turn is said ahead and at the turn: \(said)")
+    check(said.contains("In 150 meters, your destination will be on the right."), "the star is announced")
+    check(Set(said.filter { $0.contains("Freiherr") }).count == said.filter { $0.contains("Freiherr") }.count, "nothing is said twice")
+    check(route.turns.dropLast().allSatisfy { said.contains($0.now) }, "every turn is said at the turn")
+
+    // A wrong turn: one bad reading is ignored, three in a row count. Coming back is fine again.
+    var off = Guide(route: route)
+    let away = (lat: route.points[0].lat - 0.001, lng: route.points[0].lng)     // 110 m south of the start
+    check(!off.update(lat: away.lat, lng: away.lng, accuracy: 5, speed: 7).lost, "one reading off the route isn't lost")
+    _ = off.update(lat: away.lat, lng: away.lng, accuracy: 5, speed: 7)
+    let third = off.update(lat: away.lat, lng: away.lng, accuracy: 5, speed: 7)
+    check(third.lost && third.say == nil && third.lat == away.lat, "lost after three, map stays on the rider, voice is quiet")
+    check(!off.update(lat: route.points[3].lat, lng: route.points[3].lng, accuracy: 5, speed: 7).lost, "back on the route")
+    let north = Guide(route: route).route.point(at: -5)
+    check(north.lat == route.points[0].lat && route.point(at: 1e6).lat == route.points[203].lat, "spots before the start and after the end stay on the route")
+} else { check(false, "the route server's answer could not be read") }
+check((try? Route(valhalla: Data("{\"error_code\":442,\"error\":\"No path could be found for input\"}".utf8))) == nil, "an error answer is refused")
+check(decodePolyline("_p~iF~ps|U_ulLnnqC").map(\.lat).first.map { abs($0 - 3.85) < 1e-9 } ?? false, "polyline decoding")
+check(shown(113) == "110 m" && shown(23) == "25 m" && shown(1394) == "1390 m", "distances in metres")
 
 print(failed == 0 ? "All checks passed" : "\(failed) checks failed")
 exit(failed == 0 ? 0 : 1)

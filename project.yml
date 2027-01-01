@@ -21,7 +21,7 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UIRequiresFullScreen: true
         ITSAppUsesNonExemptEncryption: false
-        UIBackgroundModes: [location]        # the trip keeps counting while Google Maps is in front
+        UIBackgroundModes: [location, audio] # the trip keeps counting and the voice keeps talking while another app is in front
         NSLocationWhenInUseUsageDescription: Your position gives the speed, the trip numbers and the nearest starred place.
     settings:
       base:
