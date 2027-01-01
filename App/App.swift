@@ -455,7 +455,7 @@ enum DialFace: String, CaseIterable {
 }
 
 /// The inside of an old endurance racer's dial, kept as plain as the real ones: flat black, white print, one orange
-/// needle, red from the set speed on, and a small red mark that stays at the trip's top speed.
+/// pointer, red from the set speed on, and a small red mark that stays at the trip's top speed.
 struct Endurance: View {
     let kmh: Double
     let top: Double
@@ -494,19 +494,17 @@ struct Endurance: View {
                                      at: CGPoint(x: mid.x + r * 0.66 * cos(a), y: mid.y + r * 0.66 * sin(a)))
                     }
                 }
-                VStack(spacing: 0) {
-                    Text(String(format: "%.1f", kmh)).font(.system(size: r * 0.2, weight: .semibold)).monospacedDigit().foregroundStyle(ink)
-                    Text("km/h").font(.system(size: r * 0.075, weight: .semibold)).foregroundStyle(Color(white: 0.55))
-                }
-                .offset(y: r * 0.5)
+                // The number sits in the middle, as big as fits between the marks; the needle is a short pointer around it.
+                Text(String(format: "%.1f", kmh)).font(.system(size: r * 0.4, weight: .semibold)).monospacedDigit().foregroundStyle(ink)
+                    .lineLimit(1).minimumScaleFactor(0.5).frame(width: r * 0.98)
+                Text("km/h").font(.system(size: r * 0.085, weight: .semibold)).foregroundStyle(Color(white: 0.55)).offset(y: r * 0.27)
                 if top > 0 {
                     Rectangle().fill(Self.red).frame(width: r * 0.14, height: r * 0.022).offset(x: r * 0.83)       // ends just inside the red band, where red on red would vanish
                         .rotationEffect(Self.angle(top))
                 }
-                Rectangle().fill(Color(red: 1, green: 0.42, blue: 0.12)).frame(width: r * 1.1, height: r * 0.022).offset(x: r * 0.33)     // from a short tail to the marks
+                Rectangle().fill(Color(red: 1, green: 0.42, blue: 0.12)).frame(width: r * 0.41, height: r * 0.026).offset(x: r * 0.675)     // from outside the number to the marks
                     .rotationEffect(Self.angle(kmh))
                     .animation(.linear(duration: 1), value: kmh)        // GPS sends one speed a second; glide between them
-                Circle().fill(.black).frame(width: r * 0.17)
             }
             .frame(width: geo.size.width, height: geo.size.height)
         }

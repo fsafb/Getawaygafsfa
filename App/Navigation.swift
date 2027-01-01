@@ -284,10 +284,10 @@ final class BuddyView: MKAnnotationView {
         // The map is leaned back by 45°, which squashes everything on it; stretched by the same amount he stands upright.
         let stretch = 1 / cos(CGFloat.pi / 4)
         stand.transform = CGAffineTransform(scaleX: 1, y: stretch)
-        centerOffset = CGPoint(x: 0, y: -guy.bounds.height * stretch / 2 + 6)     // his feet are on the spot
+        centerOffset = CGPoint(x: 0, y: -guy.bounds.height * stretch / 2 + 3)     // its feet are on the spot
         displayPriority = .required
         guard !UIAccessibility.isReduceMotionEnabled else { return }
-        UIView.animate(withDuration: 0.55, delay: 0, options: [.repeat, .autoreverse, .curveEaseOut]) { guy.transform = CGAffineTransform(translationX: 0, y: -7) }
+        UIView.animate(withDuration: 0.55, delay: 0, options: [.repeat, .autoreverse, .curveEaseOut]) { guy.transform = CGAffineTransform(translationX: 0, y: -4) }
     }
 
     required init?(coder: NSCoder) { nil }
