@@ -72,6 +72,17 @@ check(near(coordinates(inLink: "https://www.google.com/maps/search/48.137154,+11
 check(near(coordinates(in: "<meta content=\"https://maps.google.com/maps/api/staticmap?center=48.137154%2C11.57549&amp;zoom=17\">")?.lat, 48.137154), "position from the page's preview picture")
 check(coordinates(inLink: "https://www.google.com/maps?q=0.0,0.0") == nil && coordinates(inLink: "https://www.google.com/maps?q=148.5,11.5") == nil, "impossible positions refused")
 
+// Sharing: what one phone sends, the page passes on and the other phone reads.
+let text = shareText(lat: 48.137154, lng: 11.57549, name: " Max & Jö, 2 ", time: 1_767_000_000.7)
+check(text.contains("https://fsafb.github.io/Getawaygafsfa/#48.13715,11.57549,Max%20%26%20J%C3%B6%2C%202,1767000000\n"), "share link was \(text)")
+check(mapsLink(in: text) == "https://www.google.com/maps?q=48.13715,11.57549", "Google Maps link for friends without the app")
+let got = buddy(from: URL(string: "getaway://go?lat=48.13715&lng=11.57549&name=Max%20%26%20J%C3%B6&t=1767000000")!)
+check(got?.place.name == "Max & Jö" && near(got?.place.lat, 48.13715) && got?.sent == 1_767_000_000, "buddy read from the link")
+check(buddy(from: URL(string: "getaway://go?lat=48.1&lng=11.5&name=&t=0")!)?.place.name == "your buddy", "no name, no time")
+for bad in ["getaway://go", "getaway://go?lat=abc&lng=11", "getaway://go?lat=99&lng=11", "getaway://go?lat=nan&lng=11", "https://x.de/go?lat=48&lng=11"] {
+    check(buddy(from: URL(string: bad)!) == nil, "refused: \(bad)")
+}
+
 // Rain: quarters ending at 900, 1800, … seconds; it is 300 now.
 let ends = (1...8).map { Double($0) * 900 }
 check(rainText(ends: ends, amounts: [0, 0, 0, 0, 0, 0, 0, 0], now: 300) == nil, "dry")

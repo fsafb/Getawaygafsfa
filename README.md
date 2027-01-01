@@ -16,3 +16,6 @@ Private app: built as an unsigned `.ipa` and installed with SideStore.
 
 Starred places: export "Maps (your places)" at takeout.google.com, unzip it in the Files app and pick
 `Saved Places.json` on the app's second page. Later, add a place with Share → Copy link in Google Maps and open the app.
+
+Sharing: the share button sends a link to `docs/index.html` (GitHub Pages, branch `main`, folder `/docs`), which opens
+`getaway://go?…` on the friend's iPhone. The position is only in the part behind the `#`, which never reaches a server.

@@ -147,6 +147,27 @@ func placeName(inLink link: String) -> String? {
     return name.isEmpty ? nil : (name.removingPercentEncoding ?? name)
 }
 
+// MARK: Sharing where you are
+
+/// The message for a friend: a link that opens Getaway and leads here, and a Google Maps link for everyone else.
+/// Everything behind the # stays on the phones; browsers don't send it to the page's server.
+func shareText(lat: Double, lng: Double, name: String, time: Double) -> String {
+    let spot = String(format: "%.5f,%.5f", lat, lng)
+    let safe = name.trimmingCharacters(in: .whitespaces).addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
+    return "I'm here! Ride to me with Getaway: https://fsafb.github.io/Getawaygafsfa/#\(spot),\(safe),\(Int(time))\n"
+        + "Or with Google Maps: https://www.google.com/maps?q=\(spot)"
+}
+
+/// Reads the link the share page opens the app with: getaway://go?lat=…&lng=…&name=…&t=…
+func buddy(from url: URL) -> (place: Place, sent: Double?)? {
+    guard url.scheme?.lowercased() == "getaway", let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems else { return nil }
+    func value(_ key: String) -> String? { items.first { $0.name == key }?.value }
+    guard let lat = value("lat").flatMap(Double.init), let lng = value("lng").flatMap(Double.init), valid(lat, lng) else { return nil }
+    let name = String((value("name") ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(30))
+    let sent = value("t").flatMap(Double.init).flatMap { $0 > 0 ? $0 : nil }
+    return (Place(name: name.isEmpty ? "your buddy" : name, lat: lat, lng: lng), sent)
+}
+
 // MARK: Rain
 
 /// Says when it rains within the next hour, or nil if it stays dry. Each amount (mm) belongs to the quarter of an hour

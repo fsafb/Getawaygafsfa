@@ -4,6 +4,14 @@ import Combine
 import MapKit
 import SwiftUI
 
+/// What the navigation leads to.
+enum Goal {
+    case star, parked, buddy
+
+    var onFoot: Bool { self == .parked }
+    var symbol: String { self == .star ? "star.fill" : self == .parked ? "parkingsign" : "figure.wave" }
+}
+
 /// Asks FOSSGIS's free OpenStreetMap route server for a cycling route, or a walking one. Nil if it can't be reached or finds none.
 /// Its rules: one request a second at most, a User-Agent that names the app, and credit to OpenStreetMap.
 func fetchRoute(from: CLLocationCoordinate2D, to place: Place, onFoot: Bool) async -> Route? {
@@ -25,16 +33,18 @@ final class Navigator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     @Published private(set) var guide: Guide?       // nil when not navigating
     @Published private(set) var now: Guide.Now?
     private(set) var target: Place?
-    private(set) var onFoot = false
+    private(set) var goal = Goal.star
+    private(set) var sent: Double?       // when a buddy sent their position
 
     private var feed: AnyCancellable?
     private var lastAsk = Date.distantPast
     private let voice = AVSpeechSynthesizer()
 
-    func begin(_ route: Route, to place: Place, onFoot: Bool, ride: Ride) {
+    func begin(_ route: Route, to place: Place, goal: Goal, sent: Double?, ride: Ride) {
         voice.delegate = self
         target = place
-        self.onFoot = onFoot
+        self.goal = goal
+        self.sent = sent
         now = nil
         guide = Guide(route: route)
         lastAsk = Date()
@@ -63,7 +73,7 @@ final class Navigator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         let old = guide.route.id
         Task { @MainActor in
             // Only if nobody pressed End, or started another route, in the meantime.
-            guard let route = await fetchRoute(from: here, to: target, onFoot: onFoot), self.guide?.route.id == old else { return }
+            guard let route = await fetchRoute(from: here, to: target, onFoot: goal.onFoot), self.guide?.route.id == old else { return }
             self.guide = Guide(route: route)
             say("New route.")
         }
@@ -144,7 +154,7 @@ struct NavScreen: View {
             // far beyond the screen; drawing it at two thirds and enlarging it saves the battery.
             let size = wide ? CGSize(width: 700, height: 900) : CGSize(width: 520, height: 1450)
             ZStack {
-                FollowMap(route: guide.route, along: guide.along, now: nav.now, sun: scheme == .light)
+                FollowMap(route: guide.route, along: guide.along, now: nav.now, goal: nav.goal, sun: scheme == .light)
                     .frame(width: size.width, height: size.height)
                     .scaleEffect(1.5)
                     .rotation3DEffect(.degrees(45), axis: (x: 1, y: 0, z: 0), perspective: max(size.width, size.height) / 1000)
@@ -158,7 +168,7 @@ struct NavScreen: View {
 
     private var turnBox: some View {
         HStack(spacing: 18) {
-            Image(systemName: nav.now?.arrived == true ? "flag.checkered" : nav.now?.turn?.symbol ?? "arrow.up")
+            Image(systemName: nav.now?.arrived == true ? "flag.checkered" : nav.now?.turn.map { $0.isGoal ? nav.goal.symbol : $0.symbol } ?? "arrow.up")
                 .font(.system(size: wide ? 34 : 46, weight: .bold))
                 .frame(width: 62)
             VStack(alignment: .leading, spacing: 2) {
@@ -176,6 +186,13 @@ struct NavScreen: View {
         .shadow(color: .black.opacity(0.5), radius: 14, y: 8)
         .padding(.horizontal, 12)
         .accessibilityElement(children: .combine)
+    }
+
+    private var targetText: String {
+        let name = nav.target?.name ?? ""
+        guard let sent = nav.sent else { return name }
+        let minutes = Int((Date().timeIntervalSince1970 - sent) / 60)       // it's where they were then, not live
+        return name + (minutes < 1 ? " · sent just now" : minutes < 120 ? " · \(minutes) min ago" : " · \(minutes / 60) h ago")
     }
 
     private var turnText: String {
@@ -203,7 +220,7 @@ struct NavScreen: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("\(shown(nav.now?.left ?? guide.route.length)) · \(max(1, Int(((nav.now?.seconds ?? guide.route.seconds) / 60).rounded()))) min")
                         .font(.title2.weight(.bold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
-                    Text(nav.target?.name ?? "").font(.subheadline).foregroundStyle(Color.soft).lineLimit(1)
+                    Text(targetText).font(.subheadline).foregroundStyle(Color.soft).lineLimit(1)
                 }
                 HStack(spacing: 8) {
                     key("Google Maps") { if let target = nav.target { openMaps(target) } }
@@ -255,6 +272,27 @@ struct RiderMark: View {
     }
 }
 
+/// The little guy who stands where your buddy is, hopping so you spot him.
+final class BuddyView: MKAnnotationView {
+    override init(annotation: MKAnnotation?, reuseIdentifier: String?) {
+        super.init(annotation: annotation, reuseIdentifier: reuseIdentifier)
+        let guy = UIImageView(image: UIImage(named: "Buddy"))
+        frame = guy.bounds
+        let stand = UIView(frame: guy.bounds)       // MapKit moves this view itself around, so the stretching happens inside it
+        stand.addSubview(guy)
+        addSubview(stand)
+        // The map is leaned back by 45°, which squashes everything on it; stretched by the same amount he stands upright.
+        let stretch = 1 / cos(CGFloat.pi / 4)
+        stand.transform = CGAffineTransform(scaleX: 1, y: stretch)
+        centerOffset = CGPoint(x: 0, y: -guy.bounds.height * stretch / 2 + 6)     // his feet are on the spot
+        displayPriority = .required
+        guard !UIAccessibility.isReduceMotionEnabled else { return }
+        UIView.animate(withDuration: 0.55, delay: 0, options: [.repeat, .autoreverse, .curveEaseOut]) { guy.transform = CGAffineTransform(translationX: 0, y: -7) }
+    }
+
+    required init?(coder: NSCoder) { nil }
+}
+
 /// A map whose middle is really its middle. Normally it moves aside for the camera cut-out, and then the rider's arrow
 /// sits next to the route when the phone is mounted sideways.
 final class EdgeToEdgeMap: MKMapView {
@@ -266,6 +304,7 @@ struct FollowMap: UIViewRepresentable {
     let route: Route
     let along: Double
     let now: Guide.Now?
+    let goal: Goal
     let sun: Bool
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -296,9 +335,10 @@ struct FollowMap: UIViewRepresentable {
             me.glow = MKPolyline(coordinates: path, count: path.count)
             me.line = MKPolyline(coordinates: path, count: path.count)
             map.addOverlays([me.glow!, me.line!], level: .aboveRoads)
-            let star = MKPointAnnotation()
-            star.coordinate = path[path.count - 1]
-            map.addAnnotation(star)
+            me.goal = goal
+            let end = MKPointAnnotation()
+            end.coordinate = path[path.count - 1]
+            map.addAnnotation(end)
         }
         // The part already ridden disappears, a few metres late because the map is still gliding there.
         for renderer in me.renderers.values {
@@ -328,6 +368,7 @@ struct FollowMap: UIViewRepresentable {
         var shownRoute: UUID?
         var glow, line: MKPolyline?
         var renderers: [ObjectIdentifier: MKPolylineRenderer] = [:]
+        var goal = Goal.star
         var sun = false
         var landed = false
         var flying = Date.distantPast
@@ -350,8 +391,9 @@ struct FollowMap: UIViewRepresentable {
         }
 
         func mapView(_ mapView: MKMapView, viewFor annotation: MKAnnotation) -> MKAnnotationView? {
-            let pin = MKMarkerAnnotationView(annotation: annotation, reuseIdentifier: "star")
-            pin.glyphImage = UIImage(systemName: "star.fill")
+            if goal == .buddy { return BuddyView(annotation: annotation, reuseIdentifier: "buddy") }
+            let pin = MKMarkerAnnotationView(annotation: annotation, reuseIdentifier: "goal")
+            pin.glyphImage = UIImage(systemName: goal.symbol)
             pin.markerTintColor = UIColor(red: 0.11, green: 0.36, blue: 1, alpha: 1)
             pin.displayPriority = .required
             return pin

@@ -116,6 +116,7 @@ struct Root: View {
     @AppStorage("sun") private var sun = false
     @StateObject private var rain = RainWatch()
     @State private var oldBrightness: CGFloat?
+    @State private var incoming: (place: Place, sent: Double?)?
     @State private var panic = false
     @State private var linkOffer = false
     @State private var note = ""
@@ -124,12 +125,12 @@ struct Root: View {
         ZStack {
             Color.page.ignoresSafeArea()
             TabView(selection: $page) {
-                MainPage(note: $note, rain: rain.text, panic: { firePanic() }, findParked: { if let spot = store.parked { go(to: spot, onFoot: true) } }).tag(0)
+                MainPage(note: $note, rain: rain.text, panic: { firePanic() }, findParked: { if let spot = store.parked { go(to: spot, as: .parked) } }).tag(0)
                 MorePage(note: $note).tag(1)
             }
             .tabViewStyle(.page)
             .indexViewStyle(.page(backgroundDisplayMode: sun ? .always : .automatic))      // white dots need a backing on white
-            if nav.guide != nil { NavScreen(rain: rain.text, openMaps: { openRoute(to: $0, onFoot: nav.onFoot) }).transition(.opacity).zIndex(1) }
+            if nav.guide != nil { NavScreen(rain: rain.text, openMaps: { openRoute(to: $0, onFoot: nav.goal.onFoot) }).transition(.opacity).zIndex(1) }
             if panic { PanicLights().transition(.opacity).zIndex(2) }
         }
         .safeAreaInset(edge: .top) { if linkOffer { offerBar } }
@@ -141,7 +142,16 @@ struct Root: View {
         .onChange(of: sun) { brighten($0) }
         .onReceive(ride.$location) { if let here = $0?.coordinate { rain.check(here) } }
         // "demoPanic" is only set by the automatic simulator pictures, which can't press the button.
-        .onChange(of: ride.location != nil) { ready in if ready, UserDefaults.standard.bool(forKey: "demoPanic") { firePanic() } }
+        .onChange(of: ride.location != nil) { ready in
+            guard ready else { return }
+            rideToBuddy()
+            if UserDefaults.standard.bool(forKey: "demoPanic") { firePanic() }
+        }
+        .onOpenURL { url in
+            incoming = buddy(from: url)
+            if incoming == nil { note = "That link has no place in it." }
+            rideToBuddy()
+        }
     }
 
     private var offerBar: some View {
@@ -175,6 +185,7 @@ struct Root: View {
         if UserDefaults.standard.bool(forKey: "demoWide") {
             (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight))
         }
+        if let link = UserDefaults.standard.string(forKey: "demoLink").flatMap(URL.init) { incoming = buddy(from: link) }
         ride.start()
         motion.start()
         // Asking whether the clipboard holds a web link doesn't show iOS's paste question; reading it (on "Add") does.
@@ -212,25 +223,32 @@ struct Root: View {
             note = "No starred places yet. Add them on the second page."; return
         }
         withAnimation(.easeOut(duration: 0.3)) { panic = true }
-        go(to: target, onFoot: false)
+        go(to: target, as: .star)
     }
 
-    private func go(to target: Place, onFoot: Bool) {
+    private func go(to target: Place, as goal: Goal, sent: Double? = nil) {
         guard let here = ride.lastKnown?.coordinate else { note = "No GPS position yet. Try again in a moment."; return }
         note = "Finding the route…"
         Task { @MainActor in
-            async let found = fetchRoute(from: here, to: target, onFoot: onFoot)        // already on its way while the lights flash
+            async let found = fetchRoute(from: here, to: target, onFoot: goal.onFoot)        // already on its way while the lights flash
             if panic {
                 try? await Task.sleep(nanoseconds: 1_500_000_000)
                 withAnimation(.easeIn(duration: 0.3)) { panic = false }
             }
             if let route = await found {
-                withAnimation(.easeOut(duration: 0.3)) { nav.begin(route, to: target, onFoot: onFoot, ride: ride) }
+                withAnimation(.easeOut(duration: 0.3)) { nav.begin(route, to: target, goal: goal, sent: sent, ride: ride) }
             } else {
-                openRoute(to: target, onFoot: onFoot)       // no internet or the server is down: Google Maps instead
+                openRoute(to: target, onFoot: goal.onFoot)       // no internet or the server is down: Google Maps instead
             }
             note = ""
         }
+    }
+
+    /// A friend's link opened the app. Right after a cold start there may be no position yet, so it waits for one.
+    private func rideToBuddy() {
+        guard let friend = incoming, ride.lastKnown != nil else { return }
+        incoming = nil
+        go(to: friend.place, as: .buddy, sent: friend.sent)
     }
 
     private func openRoute(to place: Place, onFoot: Bool) {
@@ -276,6 +294,7 @@ struct MainPage: View {
     @AppStorage("limit") private var limit = 25.0
     @Environment(\.verticalSizeClass) private var height
     @State private var askFound = false
+    @AppStorage("myName") private var myName = ""
     @Binding var note: String
     let rain: String?
     let panic: () -> Void
@@ -349,6 +368,14 @@ struct MainPage: View {
                      ?? (store.places.isEmpty ? "No starred places yet" : "Nearest star: … m"))
                     .font(.subheadline.weight(.medium)).foregroundStyle(Color.soft)
                     .lineLimit(1).minimumScaleFactor(0.7)
+                if let here = ride.location?.coordinate {
+                    ShareLink(item: shareText(lat: here.latitude, lng: here.longitude, name: myName, time: Date().timeIntervalSince1970)) {
+                        Image(systemName: "square.and.arrow.up").font(.body.weight(.semibold)).foregroundStyle(Color.primary)
+                            .frame(width: 44, height: 40)
+                            .background(Color.card, in: Capsule())
+                    }
+                    .accessibilityLabel("Send a friend where I am")
+                }
             }
             if let spot = store.parked {
                 HStack(spacing: 10) {
@@ -609,6 +636,7 @@ struct MorePage: View {
     @AppStorage("flipSlide") private var flip = false
     @AppStorage("voice") private var voice = true
     @AppStorage("dialColour") private var look = DialColour.blue
+    @AppStorage("myName") private var myName = ""
     @AppStorage("sun") private var sun = false
     @Binding var note: String
     @State private var importing = false
@@ -654,6 +682,10 @@ struct MorePage: View {
                             .accessibilityLabel(colour.rawValue)
                             .accessibilityAddTraits(look == colour ? .isSelected : [])
                         }
+                    }
+                    HStack {
+                        Text("Your name for sharing")
+                        TextField("optional", text: $myName).multilineTextAlignment(.trailing).submitLabel(.done).textContentType(.givenName)
                     }
                     Button("Reset trip", role: .destructive) { ride.resetTrip() }
                         .frame(maxWidth: .infinity, alignment: .leading)

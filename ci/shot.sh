@@ -53,18 +53,13 @@ PY
     xcrun simctl io "$SIM" screenshot "results/$name.png"
     xcrun simctl terminate "$SIM" "$ID"
   }
-  look page1 10 -page 0
-  look page1-parked 10 -page 0 -parked "$PARKED" -demoRain "Rain in about 20 min"
-  look page1-sun 10 -page 0 -sun 1
-  look colour-purple 7 -page 0 -dialColour purple
-  look colour-green 7 -page 0 -dialColour green
-  look colour-red 7 -page 0 -dialColour red
-  look colour-pink 7 -page 0 -dialColour pink
-  look colour-rainbow 7 -page 0 -dialColour rainbow
-  look page1-wide 12 -page 0 -demoWide 1 -parked "$PARKED" -demoRain "Rain in about 20 min"
-  look nav 18 -page 0 -demoPanic 1
-  look nav-sun 18 -page 0 -demoPanic 1 -sun 1
-  look nav-wide 20 -page 0 -demoPanic 1 -demoWide 1 -demoRain "Rain in about 20 min"
-  look nav-wide-sun 20 -page 0 -demoPanic 1 -demoWide 1 -sun 1
+  look page1 10 -page 0 -parked "$PARKED"
+  look page1-wide 12 -page 0 -demoWide 1 -parked "$PARKED"
+  # A buddy 130 m along the route, sent four minutes ago; pictures while riding up to him.
+  xcrun simctl location "$SIM" start --speed=6.5 $(cat ride.txt)
+  xcrun simctl launch "$SIM" "$ID" -page 0 -demoLink "getaway://go?lat=$(cut -d' ' -f9 ride.txt | cut -d, -f1)&lng=$(cut -d' ' -f9 ride.txt | cut -d, -f2)&name=Max&t=$(($(date +%s) - 250))"
+  for i in 1 2 3 4 5 6; do sleep 3; xcrun simctl io "$SIM" screenshot results/buddy$i.png; done
+  xcrun simctl terminate "$SIM" "$ID"
+  look nav-sun 15 -page 0 -demoPanic 1 -sun 1
 } > results/shot.txt 2>&1
 exit 0

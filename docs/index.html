@@ -1,0 +1,25 @@
+<!doctype html>
+<!-- Where a shared Getaway link lands. The position sits behind the # of the link, and browsers never send that part
+     anywhere: this page only reads it on the phone and passes it to the app. -->
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>Getaway</title><meta property="og:title" content="I'm here!"><meta property="og:description" content="Tap to ride to me">
+<style>
+body{margin:0;min-height:100dvh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;box-sizing:border-box;background:radial-gradient(circle at 50% 30%,#16245E,#04060F 70%);color:#fff;font:17px -apple-system,system-ui,sans-serif;text-align:center}
+img{width:190px;animation:hop 1.1s ease-in-out infinite alternate}@keyframes hop{to{transform:translateY(-10px)}}@media(prefers-reduced-motion:reduce){img{animation:none}}
+h1{font-size:30px;margin:0}p{margin:0;color:#AEB9D6}a{display:block;width:min(320px,80vw);padding:17px;border-radius:18px;text-decoration:none;font-weight:600;color:#fff;background:#1B5CFF}a.b{background:#ffffff1f}
+</style>
+<img src="buddy.svg" alt=""><h1 id="who"></h1><p id="when"></p><a id="app">Ride there with Getaway</a><a id="maps" class="b">Open in Google Maps</a>
+<script>
+const [a, b, name, sent] = location.hash.slice(1).split(','), lat = Number(a), lng = Number(b), $ = id => document.getElementById(id)
+if (a && b && Math.abs(lat) <= 90 && Math.abs(lng) <= 180) {
+  let who = ''; try { who = decodeURIComponent(name || '').slice(0, 30) } catch {}
+  const min = Math.max(0, Math.round((Date.now() / 1000 - Number(sent)) / 60))
+  $('who').textContent = (who || 'Your buddy') + ' is here'
+  $('when').textContent = !Number(sent) ? '' : min < 1 ? 'Sent just now' : min < 120 ? `Sent ${min} min ago` : `Sent ${Math.round(min / 60)} hours ago`
+  $('app').href = `getaway://go?lat=${lat}&lng=${lng}&name=${encodeURIComponent(who)}&t=${Number(sent) || 0}`
+  $('maps').href = `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}&travelmode=bicycling`
+} else {
+  $('who').textContent = 'This link has no place in it'
+  $('app').remove(); $('maps').remove()
+}
+</script></html>

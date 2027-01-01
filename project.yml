@@ -21,12 +21,13 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         UIRequiresFullScreen: true
         ITSAppUsesNonExemptEncryption: false
+        CFBundleURLTypes: [{CFBundleURLName: app.getaway, CFBundleURLSchemes: [getaway]}]      # a friend's shared link opens the app
         UIBackgroundModes: [location, audio] # the trip keeps counting and the voice keeps talking while another app is in front
         NSLocationWhenInUseUsageDescription: Your position gives the speed, the trip numbers and the nearest starred place.
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.getaway.Getaway
-        MARKETING_VERSION: "0.2"
+        MARKETING_VERSION: "0.3"
         CURRENT_PROJECT_VERSION: "1"
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1"
