@@ -56,7 +56,7 @@ jobs:
         run: ci/shot.sh
 
       - name: Save the results
-        if: ${{ always() }}
+        if: ${{ !cancelled() }}     # a run cancelled by a newer push must not wipe the last good .ipa
         env:
           TOKEN: ${{ github.token }}
         run: |

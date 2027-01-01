@@ -21,7 +21,7 @@ print(phones[0] if phones else "")')
   xcrun simctl privacy "$SIM" grant location "$ID"
   xcrun simctl location "$SIM" start --speed=6.5 48.137154,11.575490 48.160000,11.575490
   xcrun simctl launch "$SIM" "$ID" -page 1
-  sleep 12
+  sleep 30      # the very first launch after the simulator boots can take a while
   xcrun simctl io "$SIM" screenshot results/page2.png
   xcrun simctl terminate "$SIM" "$ID"
   # One starred place, so the first page shows a distance.
