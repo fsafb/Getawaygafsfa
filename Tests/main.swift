@@ -9,6 +9,12 @@ func near(_ a: Double?, _ b: Double) -> Bool { a.map { abs($0 - b) < 1e-6 } ?? f
 let d = metres(48.137154, 11.575490, 48.140229, 11.558339)
 check(d > 1250 && d < 1350, "distance Marienplatz–Hauptbahnhof was \(d)")
 
+// Directions from Marienplatz: straight north, east, south, west.
+for (lat, lng, want) in [(48.2, 11.57549, 0.0), (48.137154, 11.7, 90), (48.0, 11.57549, 180), (48.137154, 11.4, 270)] {
+    let got = bearing(48.137154, 11.57549, lat, lng)
+    check(abs(got - want) < 0.2 || abs(got - want) > 359.8, "bearing towards \(want)° was \(got)")
+}
+
 let a = Place(name: "A", lat: 48.14, lng: 11.56), b = Place(name: "B", lat: 48.20, lng: 11.60)
 check(nearest([b, a], lat: 48.137, lng: 11.575)?.place.name == "A", "nearest picks the closer place")
 check(nearest([], lat: 0, lng: 0) == nil, "nearest of nothing is nothing")

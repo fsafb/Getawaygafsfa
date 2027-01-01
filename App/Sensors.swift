@@ -19,6 +19,13 @@ final class Ride: NSObject, ObservableObject, CLLocationManagerDelegate {
     private var last: CLLocation?
     private var lastMoved = Date()
 
+    /// Which way the phone's top points, in compass degrees. While riding, the GPS direction of travel is used,
+    /// because a compass next to a motor and a metal handlebar can be off; at a standstill, the compass.
+    var facing: Double? {
+        if kmh > 5, let course = location?.course, course >= 0 { return course }
+        return heading
+    }
+
     /// Best position there is right now, even an older one, so PANIC still works before the first fresh fix.
     var lastKnown: CLLocation? { location ?? manager.location }
 

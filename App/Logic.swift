@@ -16,6 +16,14 @@ func metres(_ lat1: Double, _ lng1: Double, _ lat2: Double, _ lng2: Double) -> D
     return 2 * 6_371_000 * asin(min(1, sqrt(a)))
 }
 
+/// Compass direction in degrees (0 = north, 90 = east) from the first point towards the second.
+func bearing(_ lat1: Double, _ lng1: Double, _ lat2: Double, _ lng2: Double) -> Double {
+    let rad = Double.pi / 180, turn = (lng2 - lng1) * rad
+    let east = sin(turn) * cos(lat2 * rad)
+    let north = cos(lat1 * rad) * sin(lat2 * rad) - sin(lat1 * rad) * cos(lat2 * rad) * cos(turn)
+    return (atan2(east, north) / rad + 360).truncatingRemainder(dividingBy: 360)
+}
+
 func nearest(_ places: [Place], lat: Double, lng: Double) -> (place: Place, metres: Double)? {
     places.map { (place: $0, metres: metres(lat, lng, $0.lat, $0.lng)) }.min { $0.metres < $1.metres }
 }

@@ -196,10 +196,20 @@ struct MainPage: View {
                     .background(Color.red, in: RoundedRectangle(cornerRadius: 28))
             }
             .accessibilityHint("Opens the route to the nearest starred place")
-            Text(hit.map { String(format: "Nearest star: %.0f m · ", $0.metres) + $0.place.name }
-                 ?? (store.places.isEmpty ? "No starred places yet" : "Nearest star: … m"))
-                .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
-                .lineLimit(1).minimumScaleFactor(0.7)
+            HStack(spacing: 8) {
+                // Arrow towards the nearest star, as seen from the way the phone's top points.
+                if let hit, let here = ride.location?.coordinate, let facing = ride.facing {
+                    Image(systemName: "location.north.fill")
+                        .font(.title3)
+                        .foregroundStyle(Color(red: 0.42, green: 0.86, blue: 1))
+                        .rotationEffect(.degrees(bearing(here.latitude, here.longitude, hit.place.lat, hit.place.lng) - facing))
+                        .accessibilityHidden(true)
+                }
+                Text(hit.map { String(format: "Nearest star: %.0f m · ", $0.metres) + $0.place.name }
+                     ?? (store.places.isEmpty ? "No starred places yet" : "Nearest star: … m"))
+                    .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                    .lineLimit(1).minimumScaleFactor(0.7)
+            }
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 44)       // room for the page dots
