@@ -63,7 +63,9 @@ PY
   for i in 1 2 3 4 5 6 7 8 9; do sleep 5; xcrun simctl io "$SIM" screenshot results/nav$i.png; done
   kill -INT $FILM; wait $FILM
   ls -l film.mov
-  avconvert --preset Preset960x540 --source film.mov --output results/nav.mp4 --replace     # GitHub refuses files over 100 MB
+  # GitHub refuses files over 100 MB, and this Mac has no working video converter of its own.
+  python3 -m venv ff && ff/bin/pip install -q imageio-ffmpeg
+  "$(ff/bin/python -c 'import imageio_ffmpeg as f; print(f.get_ffmpeg_exe())')" -v error -y -i film.mov -vf scale=-2:1100,fps=30 -pix_fmt yuv420p -crf 26 results/nav.mp4
   find results -size +40M -delete
 } > results/shot.txt 2>&1
 exit 0

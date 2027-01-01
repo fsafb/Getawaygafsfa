@@ -234,6 +234,7 @@ struct FollowMap: UIViewRepresentable {
         look.pointOfInterestFilter = .excludingAll
         map.preferredConfiguration = look
         map.showsCompass = false
+        map.showsBuildings = false      // 3D buildings would stand in front of the route
         map.isUserInteractionEnabled = false        // it always follows; a stray touch on a handlebar must not move it
         map.delegate = context.coordinator
         return map
