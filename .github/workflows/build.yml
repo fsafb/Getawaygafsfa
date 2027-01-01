@@ -1,9 +1,8 @@
 name: Build
 
-# Two jobs side by side, each on its own Mac:
-#   build    - checks the logic and builds Getaway.ipa; saved on the branch "ci-results" after about 2 minutes
-#   pictures - takes pictures of the app in an iPhone simulator on a pretend ride; saved on "ci-pictures" (about 10 minutes,
-#              nearly all of it the simulator starting up)
+# One Mac does it all, the app first:
+#   1. checks the logic and builds Getaway.ipa; saved on the branch "ci-results" after about 2 minutes
+#   2. takes pictures of the app in an iPhone simulator on a pretend ride; saved on "ci-pictures"
 on:
   push:
     branches: [main, "build-*"]
@@ -23,7 +22,7 @@ defaults:
 jobs:
   build:
     runs-on: macos-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -59,14 +58,9 @@ jobs:
           TOKEN: ${{ github.token }}
         run: ci/save.sh ci-results
 
-  pictures:
-    runs-on: macos-latest
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v4
-
       - name: Pictures from the simulator
-        run: ci/shot.sh
+        if: ${{ !cancelled() }}
+        run: rm -rf results && ci/shot.sh
 
       - name: Save the pictures
         if: ${{ !cancelled() }}

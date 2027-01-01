@@ -128,6 +128,7 @@ struct Root: View {
                 MorePage(note: $note).tag(1)
             }
             .tabViewStyle(.page)
+            .indexViewStyle(.page(backgroundDisplayMode: sun ? .always : .automatic))      // white dots need a backing on white
             if nav.guide != nil { NavScreen(rain: rain.text, openMaps: { openRoute(to: $0, onFoot: nav.onFoot) }).transition(.opacity).zIndex(1) }
             if panic { PanicLights().transition(.opacity).zIndex(2) }
         }
@@ -464,7 +465,7 @@ struct Dial: View {
             let d = min(geo.size.width, geo.size.height)       // every size below is a share of the dial's width
             let ring = d * 0.07
             let normal = [Color.pick(Color(hue: hue, saturation: 0.88, brightness: 1), Color(red: 0, green: 0.3, blue: 0.95)),
-                          Color.pick(Color(hue: (hue + 0.92).truncatingRemainder(dividingBy: 1), saturation: 0.55, brightness: 1), Color(red: 0, green: 0.22, blue: 0.9))]
+                          Color.pick(Color(hue: (hue + ([.blue, .rainbow].contains(look) ? 0.92 : 1.02)).truncatingRemainder(dividingBy: 1), saturation: 0.55, brightness: 1), Color(red: 0, green: 0.22, blue: 0.9))]
             // The pink-red warning wouldn't stand out from a red, pink or rainbow ring, so there it is white.
             let plain = scheme == .dark && [.red, .pink, .rainbow].contains(look)
             let colours = hot ? (plain ? [.white, .white] : Self.warm) : normal
@@ -642,8 +643,8 @@ struct MorePage: View {
                     Toggle("Flip the slide direction", isOn: $flip)
                     Toggle("Voice directions", isOn: $voice)
                     Toggle("Sun mode", isOn: $sun)
-                    HStack(spacing: 8) {
-                        Text("Dial colour")
+                    HStack(spacing: 4) {
+                        Text("Dial colour").lineLimit(1).minimumScaleFactor(0.8)
                         Spacer(minLength: 0)
                         ForEach(DialColour.allCases, id: \.self) { colour in
                             Button { look = colour } label: {
@@ -651,8 +652,8 @@ struct MorePage: View {
                                     .fill(colour == .rainbow
                                           ? AngularGradient(colors: stride(from: 0.0, through: 1, by: 0.125).map { Color(hue: $0, saturation: 0.8, brightness: 1) }, center: .center)
                                           : AngularGradient(colors: [Color(hue: colour.hue(), saturation: 0.8, brightness: 1)], center: .center))
-                                    .frame(width: 26, height: 26)
-                                    .padding(5)
+                                    .frame(width: 25, height: 25)
+                                    .padding(4.5)
                                     .overlay(Circle().strokeBorder(Color.primary, lineWidth: look == colour ? 2.5 : 0))
                             }
                             .buttonStyle(.plain)

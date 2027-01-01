@@ -255,6 +255,12 @@ struct RiderMark: View {
     }
 }
 
+/// A map whose middle is really its middle. Normally it moves aside for the camera cut-out, and then the rider's arrow
+/// sits next to the route when the phone is mounted sideways.
+final class EdgeToEdgeMap: MKMapView {
+    override var safeAreaInsets: UIEdgeInsets { .zero }
+}
+
 /// Apple's map, dark or in sun mode bright, turned the way the rider is going, with the rider in the middle.
 struct FollowMap: UIViewRepresentable {
     let route: Route
@@ -265,7 +271,9 @@ struct FollowMap: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIView(context: Context) -> MKMapView {
-        let map = MKMapView()
+        let map = EdgeToEdgeMap()
+        map.insetsLayoutMarginsFromSafeArea = false
+        map.layoutMargins = .zero
         let look = MKStandardMapConfiguration(elevationStyle: .flat, emphasisStyle: .muted)
         look.pointOfInterestFilter = .excludingAll
         map.preferredConfiguration = look
