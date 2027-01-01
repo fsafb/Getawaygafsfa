@@ -76,7 +76,7 @@ vertex Corner faceVertex(uint id [[vertex_id]]) {
     return corner;
 }
 
-fragment float4 faceFragment(Corner in, constant Uniforms &u [[buffer(0)]]) {
+fragment float4 faceFragment(Corner in [[stage_in]], constant Uniforms &u [[buffer(0)]]) {
     float2 p = float2(in.position.x / u.size.x * 2.0 - 1.0, 1.0 - in.position.y / u.size.y * 2.0);      // -1...1, up is up
     Scene s; s.t = u.time; s.tr = u.travel; s.v = u.speed; s.g = u.push;
     float3 c = u.picture == 0 ? s.liquid(p) : u.picture == 1 ? s.tunnel(p) : u.picture == 2 ? s.aurora(p) : u.picture == 3 ? s.planet(p) : u.picture == 4 ? s.hole(p) : s.road(p);
