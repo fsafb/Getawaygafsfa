@@ -433,12 +433,12 @@ struct SlidingDial: View {
 
 /// The colour of the ring and the sky, picked on page 2.
 enum DialColour: String, CaseIterable {
-    case blue, purple, green, red, pink, rainbow
+    case theme, blue, purple, green, red, pink, rainbow     // theme: the colours that go with the picked dial
 
     /// Place on the colour wheel, 0…1. Rainbow goes round it slowly, once in 40 seconds.
     func hue(at time: Date = Date()) -> Double {
         switch self {
-        case .blue: return 0.614
+        case .theme, .blue: return 0.614
         case .purple: return 0.72
         case .green: return 0.41
         case .red: return 0.985
@@ -525,7 +525,7 @@ struct Dial: View {
         .init(color: .white.opacity(0.13), location: 1),
     ])
     private static let label = Color.pick(Color(red: 0.56, green: 0.61, blue: 0.75), .black)
-    @AppStorage("dialColour") private var look = DialColour.blue
+    @AppStorage("dialColour") private var look = DialColour.theme
     @AppStorage("dialFace") private var inside = DialFace.sky
     @AppStorage("limit") private var limit = 25.0
     @EnvironmentObject private var ride: Ride
@@ -545,10 +545,11 @@ struct Dial: View {
         GeometryReader { geo in
             let d = min(geo.size.width, geo.size.height)       // every size below is a share of the dial's width
             let ring = d * 0.07
-            let normal = [Color.pick(Color(hue: hue, saturation: 0.88, brightness: 1), Color(red: 0, green: 0.3, blue: 0.95)),
-                          Color.pick(Color(hue: (hue + ([.blue, .rainbow].contains(look) ? 0.92 : 1.02)).truncatingRemainder(dividingBy: 1), saturation: 0.55, brightness: 1), Color(red: 0, green: 0.22, blue: 0.9))]
+            let themed = look == .theme && scheme == .dark ? inside.ring : nil
+            let normal = themed ?? [Color.pick(Color(hue: hue, saturation: 0.88, brightness: 1), Color(red: 0, green: 0.3, blue: 0.95)),
+                          Color.pick(Color(hue: (hue + ([.theme, .blue, .rainbow].contains(look) ? 0.92 : 1.02)).truncatingRemainder(dividingBy: 1), saturation: 0.55, brightness: 1), Color(red: 0, green: 0.22, blue: 0.9))]
             // The pink-red warning wouldn't stand out from a red, pink or rainbow ring, so there it is white.
-            let plain = scheme == .dark && [.red, .pink, .rainbow].contains(look)
+            let plain = scheme == .dark && ([.red, .pink, .rainbow].contains(look) || themed != nil && inside == .road)
             let colours = hot ? (plain ? [.white, .white] : Self.warm) : normal
             let boost = max(0, min(1, accel / 2.5))             // 0…1, full at 2.5 m/s²
             let sun = scheme == .light                          // plain black on white, no glow and no sky
@@ -715,7 +716,7 @@ struct MorePage: View {
     @AppStorage("limit") private var limit = 25.0
     @AppStorage("flipSlide") private var flip = false
     @AppStorage("voice") private var voice = true
-    @AppStorage("dialColour") private var look = DialColour.blue
+    @AppStorage("dialColour") private var look = DialColour.theme
     @AppStorage("dialFace") private var inside = DialFace.sky
     @AppStorage("myName") private var myName = ""
     @AppStorage("sun") private var sun = false
@@ -747,20 +748,22 @@ struct MorePage: View {
                     Toggle("Voice directions", isOn: $voice)
                     Toggle("Sun mode", isOn: $sun)
                     HStack(spacing: 4) {
-                        Text("Dial colour").lineLimit(1).minimumScaleFactor(0.8)
+                        Text("Colour").lineLimit(1).minimumScaleFactor(0.8)
                         Spacer(minLength: 0)
                         ForEach(DialColour.allCases, id: \.self) { colour in
                             Button { look = colour } label: {
+                                let plain = [Color(hue: colour.hue(), saturation: 0.8, brightness: 1)]
+                                let colours = colour == .rainbow ? stride(from: 0.0, through: 1, by: 0.125).map { Color(hue: $0, saturation: 0.8, brightness: 1) }
+                                    : colour == .theme ? inside.ring.map { $0 + [$0[0]] } ?? plain : plain
                                 Circle()
-                                    .fill(colour == .rainbow
-                                          ? AngularGradient(colors: stride(from: 0.0, through: 1, by: 0.125).map { Color(hue: $0, saturation: 0.8, brightness: 1) }, center: .center)
-                                          : AngularGradient(colors: [Color(hue: colour.hue(), saturation: 0.8, brightness: 1)], center: .center))
+                                    .fill(AngularGradient(colors: colours, center: .center))
                                     .frame(width: 25, height: 25)
+                                    .overlay { if colour == .theme { Image(systemName: "sparkles").font(.system(size: 11, weight: .bold)).foregroundStyle(.white) } }     // tells it apart from the plain blue
                                     .padding(4.5)
                                     .overlay(Circle().strokeBorder(Color.primary, lineWidth: look == colour ? 2.5 : 0))
                             }
                             .buttonStyle(.plain)
-                            .accessibilityLabel(colour.rawValue)
+                            .accessibilityLabel(colour == .theme ? "matches the dial" : colour.rawValue)
                             .accessibilityAddTraits(look == colour ? .isSelected : [])
                         }
                     }

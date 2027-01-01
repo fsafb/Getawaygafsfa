@@ -19,6 +19,20 @@ enum DialFace: String, CaseIterable {
         }
     }
 
+    /// The ring colours that go with the picture, top first; nil where the plain blue fits.
+    var ring: [Color]? {
+        switch self {
+        case .liquid: return [Color(red: 0.12, green: 0.55, blue: 1), Color(red: 0.49, green: 0.94, blue: 1)]
+        case .tunnel: return [Color(red: 0.23, green: 0.42, blue: 1), Color(red: 0.69, green: 0.49, blue: 1)]
+        case .aurora: return [Color(red: 0.07, green: 0.79, blue: 0.54), Color(red: 0.48, green: 1, blue: 0.72)]
+        case .planet: return [Color(red: 0.12, green: 0.4, blue: 1), Color(red: 0.54, green: 0.83, blue: 1)]
+        case .hole: return [Color(red: 0.35, green: 0.36, blue: 1), Color(red: 0.81, green: 0.88, blue: 1)]
+        case .road: return [Color(red: 1, green: 0.18, blue: 0.66), Color(red: 0.36, green: 0.89, blue: 1)]
+        case .bars: return [Color(red: 0.12, green: 0.4, blue: 1), Color(red: 0.42, green: 0.86, blue: 1)]
+        case .sky, .endurance: return nil
+        }
+    }
+
     /// The number Faces.metal knows the picture by; nil for the faces SwiftUI draws itself.
     var picture: Int32? {
         switch self {
