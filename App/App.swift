@@ -448,12 +448,6 @@ enum DialColour: String, CaseIterable {
     }
 }
 
-/// What is inside the ring, picked on page 2.
-enum DialFace: String, CaseIterable {
-    case sky, endurance
-    var name: String { self == .sky ? "Night sky" : "Endurance" }
-}
-
 /// The inside of an old endurance racer's dial, kept as plain as the real ones: flat black, white print, one orange
 /// pointer, red from the set speed on, and a small red mark that stays at the trip's top speed.
 struct Endurance: View {
@@ -576,18 +570,33 @@ struct Dial: View {
                         Circle().fill(.white).padding(ring)
                     } else {
                         Circle().fill(RadialGradient(gradient: Self.curve, center: .center, startRadius: d * 0.453 - ring, endRadius: d * 0.453))
-                        Stars(kmh: kmh, accel: accel, hue: hue).padding(ring)
+                        if let picture = inside.picture {
+                            MovingFace(picture: picture, kmh: kmh, push: push).clipShape(Circle()).padding(ring)
+                        } else if inside == .bars {
+                            LightBars(kmh: kmh).padding(ring)
+                        } else {
+                            Stars(kmh: kmh, accel: accel, hue: hue).padding(ring)
+                        }
+                        if inside != .sky {     // the picture sinks into shade at the rim
+                            Circle().fill(RadialGradient(colors: [.clear, .black.opacity(0.55)], center: .center, startRadius: d * 0.383 * 0.86, endRadius: d * 0.383)).padding(ring)
+                        }
                     }
-                    if inside == .sky {
+                    if inside != .endurance {
+                        let plain = sun || inside == .sky                               // no picture behind the number
+                        let big = d * (plain ? 0.29 : inside == .hole ? 0.155 : 0.245)   // in the black hole it has to fit the dark middle
+                        let lift = !plain && inside == .road ? -d * 0.035 : 0           // on the road it stands in the sun
+                        let weight: Font.Weight = sun ? .bold : plain ? .medium : .semibold
                         Text("km / h")
-                            .font(.system(size: d * (sun ? 0.065 : 0.05), weight: sun ? .bold : .regular))
-                            .foregroundStyle(Self.label)
-                            .offset(y: -d * 0.22)
+                            .font(.system(size: d * (sun ? 0.065 : inside == .hole ? 0.036 : 0.05), weight: sun ? .bold : .regular))
+                            .foregroundStyle(plain ? Self.label : Color.white.opacity(0.8))
+                            .offset(y: lift - big * 0.76)
                         Text(String(format: "%.1f", kmh))
-                            .font(.system(size: d * 0.29, weight: sun ? .bold : .medium))
+                            .font(.system(size: big, weight: weight))
                             .lineLimit(1).minimumScaleFactor(0.5)
                             .foregroundStyle(sun ? Color.black : .white)
+                            .shadow(color: plain ? .clear : .black.opacity(0.55), radius: d * 0.03)
                             .frame(width: d * 0.68)
+                            .offset(y: lift)
                     }
                 }
                 .padding(d * 0.047)         // a hair more than the rim, which leaves the thin dark line between them
@@ -757,9 +766,9 @@ struct MorePage: View {
                     }
                     HStack {
                         Text("Dial")
-                        Spacer(minLength: 12)
+                        Spacer()
                         Picker("Dial", selection: $inside) { ForEach(DialFace.allCases, id: \.self) { Text($0.name) } }
-                            .pickerStyle(.segmented).frame(maxWidth: 230)
+                            .pickerStyle(.menu)
                     }
                     HStack {
                         Text("Your name for sharing")
