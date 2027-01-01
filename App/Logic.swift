@@ -147,6 +147,19 @@ func placeName(inLink link: String) -> String? {
     return name.isEmpty ? nil : (name.removingPercentEncoding ?? name)
 }
 
+// MARK: Rain
+
+/// Says when it rains within the next hour, or nil if it stays dry. Each amount (mm) belongs to the quarter of an hour
+/// that ends at the time next to it.
+func rainText(ends: [Double], amounts: [Double], now: Double) -> String? {
+    let quarters = zip(ends, amounts).filter { $0.0 > now && $0.0 - 900 < now + 3600 }
+    guard let wet = quarters.first(where: { $0.1 >= 0.1 }) else { return nil }
+    func about(_ time: Double) -> Int { max(5, Int(((time - now) / 300).rounded()) * 5) }
+    if wet.0 - 900 > now { return "Rain in about \(about(wet.0 - 900)) min" }
+    guard let dry = quarters.first(where: { $0.0 > wet.0 && $0.1 < 0.1 }) else { return "Rain for the next hour" }
+    return "Rain, dry in about \(about(dry.0 - 900)) min"
+}
+
 // MARK: 0–25 km/h timer
 
 /// Arms at a standstill, starts when the wheels roll, stops when the target speed is reached.

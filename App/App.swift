@@ -1,4 +1,5 @@
 // The main screens: speedometer page with PANIC, second page with the extra gauges, settings and starred places.
+import CoreLocation
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -8,6 +9,7 @@ struct GetawayApp: App {
     @StateObject private var motion = Motion()
     @StateObject private var store = PlaceStore()
     @StateObject private var nav = Navigator()
+    @AppStorage("sun") private var sun = false
 
     var body: some Scene {
         WindowGroup {
@@ -16,9 +18,19 @@ struct GetawayApp: App {
                 .environmentObject(motion)
                 .environmentObject(store)
                 .environmentObject(nav)
-                .preferredColorScheme(.dark)
+                .preferredColorScheme(sun ? .light : .dark)
         }
     }
+}
+
+/// The app's colours: the first for the normal dark look, the second for sun mode (black on white reads best in sunlight).
+extension Color {
+    static func pick(_ dark: Color, _ sun: Color) -> Color {
+        Color(UIColor { $0.userInterfaceStyle == .light ? UIColor(sun) : UIColor(dark) })
+    }
+    static let page = pick(.black, .white)
+    static let card = pick(.white.opacity(0.1), .black.opacity(0.08))
+    static let soft = pick(Color(white: 0.6), Color(white: 0.2))
 }
 
 /// The starred places, kept in a file inside the app.
@@ -26,10 +38,15 @@ final class PlaceStore: ObservableObject {
     @Published var places: [Place] = [] {
         didSet { try? JSONEncoder().encode(places).write(to: file, options: .atomic) }
     }
+    /// Where the ride is parked, if it is.
+    @Published var parked: Place? {
+        didSet { UserDefaults.standard.set(try? JSONEncoder().encode(parked), forKey: "parked") }
+    }
     private let file = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("places.json")
 
     init() {
         if let data = try? Data(contentsOf: file), let saved = try? JSONDecoder().decode([Place].self, from: data) { places = saved }
+        parked = UserDefaults.standard.data(forKey: "parked").flatMap { try? JSONDecoder().decode(Place.self, from: $0) }
     }
 
     /// Adds the places that aren't there yet and says how many that were.
@@ -51,6 +68,43 @@ func resolveMapsLink(_ link: String, name: String? = nil) async -> Place? {
     return Place(name: name ?? placeName(inLink: landed) ?? "Starred place", lat: spot.lat, lng: spot.lng)
 }
 
+/// Rain in the next hour, from Open-Meteo (free for private use, no key). Asked every ten minutes.
+final class RainWatch: ObservableObject {
+    @Published private var ends: [Double] = []
+    private var amounts: [Double] = []
+    private var asked = Date.distantPast
+
+    var text: String? { UserDefaults.standard.string(forKey: "demoRain") ?? rainText(ends: ends, amounts: amounts, now: Date().timeIntervalSince1970) }
+
+    func check(_ here: CLLocationCoordinate2D) {
+        guard Date().timeIntervalSince(asked) > 600 else { return }
+        asked = Date()
+        // Two decimals are about a kilometre: enough for rain, and the service doesn't learn the exact spot.
+        let spot = String(format: "latitude=%.2f&longitude=%.2f", here.latitude, here.longitude)
+        let url = URL(string: "https://api.open-meteo.com/v1/forecast?\(spot)&minutely_15=precipitation&forecast_minutely_15=8&timeformat=unixtime")!
+        struct Answer: Decodable { struct Quarters: Decodable { let time: [Double], precipitation: [Double?] }; let minutely_15: Quarters }
+        Task { @MainActor in
+            guard let (data, _) = try? await URLSession.shared.data(from: url),
+                  let quarters = (try? JSONDecoder().decode(Answer.self, from: data))?.minutely_15 else { return }
+            amounts = quarters.precipitation.map { $0 ?? 0 }
+            ends = quarters.time
+        }
+    }
+}
+
+struct RainPill: View {
+    let text: String?
+
+    var body: some View {
+        if let text {
+            Label(text, systemImage: "cloud.rain.fill")
+                .font(.subheadline.weight(.semibold)).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.7)
+                .padding(.horizontal, 14).padding(.vertical, 7)
+                .background(Color(red: 0.1, green: 0.33, blue: 0.75), in: Capsule())
+        }
+    }
+}
+
 struct Root: View {
     @EnvironmentObject var ride: Ride
     @EnvironmentObject var motion: Motion
@@ -59,24 +113,32 @@ struct Root: View {
     @Environment(\.scenePhase) private var phase
     @AppStorage("page") private var page = 0
     @AppStorage("clipSeen") private var clipSeen = -1      // the clipboard content that was already offered
+    @AppStorage("sun") private var sun = false
+    @StateObject private var rain = RainWatch()
+    @State private var oldBrightness: CGFloat?
     @State private var panic = false
     @State private var linkOffer = false
     @State private var note = ""
 
     var body: some View {
         ZStack {
-            Color.black.ignoresSafeArea()
+            Color.page.ignoresSafeArea()
             TabView(selection: $page) {
-                MainPage(note: note, panic: { firePanic() }).tag(0)
+                MainPage(note: $note, rain: rain.text, panic: { firePanic() }, findParked: { if let spot = store.parked { go(to: spot, onFoot: true) } }).tag(0)
                 MorePage(note: $note).tag(1)
             }
             .tabViewStyle(.page)
-            if nav.guide != nil { NavScreen(openMaps: openRoute).transition(.opacity).zIndex(1) }
+            if nav.guide != nil { NavScreen(rain: rain.text, openMaps: { openRoute(to: $0, onFoot: nav.onFoot) }).transition(.opacity).zIndex(1) }
             if panic { PanicLights().transition(.opacity).zIndex(2) }
         }
         .safeAreaInset(edge: .top) { if linkOffer { offerBar } }
         .onAppear { wake() }
-        .onChange(of: phase) { now in if now == .active { wake() } }
+        .onChange(of: phase) { now in
+            if now == .active { wake() }
+            brighten(sun && now == .active)
+        }
+        .onChange(of: sun) { brighten($0) }
+        .onReceive(ride.$location) { if let here = $0?.coordinate { rain.check(here) } }
         // "demoPanic" is only set by the automatic simulator pictures, which can't press the button.
         .onChange(of: ride.location != nil) { ready in if ready, UserDefaults.standard.bool(forKey: "demoPanic") { firePanic() } }
     }
@@ -90,12 +152,28 @@ struct Root: View {
                 .accessibilityLabel("Don't add")
         }
         .padding(12)
-        .background(Color(white: 0.16), in: RoundedRectangle(cornerRadius: 16))
+        .background(Color.pick(Color(white: 0.16), Color(white: 0.9)), in: RoundedRectangle(cornerRadius: 16))
         .padding(.horizontal)
+    }
+
+    /// Full brightness in sun mode; the old brightness comes back when it's switched off or the app is left.
+    private func brighten(_ on: Bool) {
+        if on, oldBrightness == nil {
+            oldBrightness = UIScreen.main.brightness
+            UIScreen.main.brightness = 1
+        } else if !on, let old = oldBrightness {
+            UIScreen.main.brightness = old
+            oldBrightness = nil
+        }
     }
 
     private func wake() {
         UIApplication.shared.isIdleTimerDisabled = true     // the screen stays on while the app is open
+        brighten(sun)
+        // Only set by the automatic simulator pictures, which can't turn the phone.
+        if UserDefaults.standard.bool(forKey: "demoWide") {
+            (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight))
+        }
         ride.start()
         motion.start()
         // Asking whether the clipboard holds a web link doesn't show iOS's paste question; reading it (on "Add") does.
@@ -133,25 +211,33 @@ struct Root: View {
             note = "No starred places yet. Add them on the second page."; return
         }
         withAnimation(.easeOut(duration: 0.3)) { panic = true }
+        go(to: target, onFoot: false)
+    }
+
+    private func go(to target: Place, onFoot: Bool) {
+        guard let here = ride.lastKnown?.coordinate else { note = "No GPS position yet. Try again in a moment."; return }
         note = "Finding the route…"
         Task { @MainActor in
-            async let found = fetchRoute(from: here, to: target)        // already on its way while the lights flash
-            try? await Task.sleep(nanoseconds: 1_500_000_000)
-            withAnimation(.easeIn(duration: 0.3)) { panic = false }
+            async let found = fetchRoute(from: here, to: target, onFoot: onFoot)        // already on its way while the lights flash
+            if panic {
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                withAnimation(.easeIn(duration: 0.3)) { panic = false }
+            }
             if let route = await found {
-                withAnimation(.easeOut(duration: 0.3)) { nav.begin(route, to: target, ride: ride) }
+                withAnimation(.easeOut(duration: 0.3)) { nav.begin(route, to: target, onFoot: onFoot, ride: ride) }
             } else {
-                openRoute(to: target)       // no internet or the server is down: Google Maps instead
+                openRoute(to: target, onFoot: onFoot)       // no internet or the server is down: Google Maps instead
             }
             note = ""
         }
     }
 
-    private func openRoute(to place: Place) {
+    private func openRoute(to place: Place, onFoot: Bool) {
+        let mode = onFoot ? "walking" : "bicycling"
         let spot = String(format: "%.6f,%.6f", place.lat, place.lng)
         // Only the web-style link can ask Google Maps to start navigating right away; iOS hands it straight to the app.
-        let go = URL(string: "https://www.google.com/maps/dir/?api=1&destination=\(spot)&travelmode=bicycling&dir_action=navigate")!
-        let app = URL(string: "comgooglemaps://?daddr=\(spot)&directionsmode=bicycling")!
+        let go = URL(string: "https://www.google.com/maps/dir/?api=1&destination=\(spot)&travelmode=\(mode)&dir_action=navigate")!
+        let app = URL(string: "comgooglemaps://?daddr=\(spot)&directionsmode=\(mode)")!
         UIApplication.shared.open(go, options: [.universalLinksOnly: true]) { opened in
             guard !opened else { return }
             // The app didn't take the link: open it the old way (route shown, Start by hand), or in the browser without the app.
@@ -187,15 +273,59 @@ struct MainPage: View {
     @EnvironmentObject var ride: Ride
     @EnvironmentObject var store: PlaceStore
     @AppStorage("limit") private var limit = 25.0
-    let note: String
+    @AppStorage("sun") private var sun = false
+    @Environment(\.verticalSizeClass) private var height
+    @State private var askFound = false
+    @Binding var note: String
+    let rain: String?
     let panic: () -> Void
+    let findParked: () -> Void
+    private var wide: Bool { height == .compact }       // phone mounted sideways
 
     var body: some View {
-        let hit = ride.location.flatMap { nearest(store.places, lat: $0.coordinate.latitude, lng: $0.coordinate.longitude) }
+        if wide {
+            HStack(spacing: 16) {
+                VStack(spacing: 6) { RainPill(text: rain); dial }
+                VStack(spacing: 8) { numbers }
+            }
+            .padding(.top, 8)
+            .padding(.bottom, 24)
+        } else {
+            VStack(spacing: 10) { RainPill(text: rain); dial; numbers }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 44)       // room for the page dots
+        }
+    }
+
+    private var dial: some View {
         // "demoAccel" is only set by the automatic simulator pictures, to show the speeding-up look.
         let accel = max(ride.accel, UserDefaults.standard.double(forKey: "demoAccel"))
-        VStack(spacing: 10) {
-            SlidingDial(kmh: ride.kmh, hot: ride.kmh > limit, accel: accel)
+        return SlidingDial(kmh: ride.kmh, hot: ride.kmh > limit, accel: accel)
+            .overlay(alignment: .topLeading) {
+                if store.parked == nil { corner("parkingsign", "I parked here") { park() } }
+            }
+            .overlay(alignment: .topTrailing) {
+                corner(sun ? "moon.fill" : "sun.max.fill", sun ? "Turn sun mode off" : "Turn sun mode on") { sun.toggle() }
+            }
+    }
+
+    private func corner(_ symbol: String, _ name: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.title3.weight(.semibold)).foregroundStyle(Color.primary)
+                .frame(width: 48, height: 48)
+                .background(Color.card, in: Circle())
+        }
+        .accessibilityLabel(name)
+    }
+
+    private func park() {
+        guard let here = ride.lastKnown?.coordinate else { note = "No GPS position yet. Try again in a moment."; return }
+        store.parked = Place(name: "your parked ride", lat: here.latitude, lng: here.longitude)
+        note = ""
+    }
+
+    @ViewBuilder private var numbers: some View {
+        let hit = ride.location.flatMap { nearest(store.places, lat: $0.coordinate.latitude, lng: $0.coordinate.longitude) }
             HStack(spacing: 10) {
                 Stat("Trip", String(format: "%.2f km", ride.distance / 1000))
                 Stat("Ride time", span(ride.rideTime))
@@ -204,34 +334,54 @@ struct MainPage: View {
                 Stat("Top", String(format: "%.1f km/h", ride.topKmh))
                 Stat("Average", String(format: "%.1f km/h", ride.rideTime > 0 ? ride.distance / ride.rideTime * 3.6 : 0))
             }
-            Text(ride.denied ? "Location is switched off for this app. Turn it on in Settings." : note)
-                .font(.footnote).foregroundStyle(.secondary).lineLimit(2)
-                .frame(maxWidth: .infinity, minHeight: 18)
+            let message = ride.denied ? "Location is switched off for this app. Turn it on in Settings." : note
+            if !wide || !message.isEmpty {
+                Text(message)
+                    .font(.footnote).foregroundStyle(Color.soft).lineLimit(2)
+                    .frame(maxWidth: .infinity, minHeight: 18)
+            }
             Button(action: panic) {
                 Text("PANIC")
                     .font(.system(size: 40, weight: .heavy, design: .rounded))
                     .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity, minHeight: 104)
+                    .frame(maxWidth: .infinity, minHeight: wide ? 72 : 104)
                     .background(Color.red, in: RoundedRectangle(cornerRadius: 28))
             }
             .accessibilityHint("Opens the route to the nearest starred place")
             HStack(spacing: 8) {
-                // Arrow towards the nearest star, as seen from the way the phone's top points.
-                if let hit, let here = ride.location?.coordinate, let facing = ride.facing {
-                    Image(systemName: "location.north.fill")
-                        .font(.title3)
-                        .foregroundStyle(Color(red: 0.42, green: 0.86, blue: 1))
-                        .rotationEffect(.degrees(bearing(here.latitude, here.longitude, hit.place.lat, hit.place.lng) - facing))
-                        .accessibilityHidden(true)
-                }
+                if let hit { arrow(to: hit.place) }
                 Text(hit.map { String(format: "Nearest star: %.0f m · ", $0.metres) + $0.place.name }
                      ?? (store.places.isEmpty ? "No starred places yet" : "Nearest star: … m"))
-                    .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                    .font(.subheadline.weight(.medium)).foregroundStyle(Color.soft)
                     .lineLimit(1).minimumScaleFactor(0.7)
             }
+            if let spot = store.parked {
+                HStack(spacing: 10) {
+                    arrow(to: spot)
+                    Text("Parked ride: " + (ride.location.map { String(format: "%.0f m", metres($0.coordinate.latitude, $0.coordinate.longitude, spot.lat, spot.lng)) } ?? "… m"))
+                        .font(.subheadline.weight(.medium)).lineLimit(1).minimumScaleFactor(0.7)
+                    Spacer(minLength: 0)
+                    Button("Take me there", action: findParked).font(.subheadline.weight(.semibold)).frame(minHeight: 44)
+                    Button { askFound = true } label: { Image(systemName: "xmark").frame(width: 36, height: 44) }
+                        .foregroundStyle(Color.soft).accessibilityLabel("Forget the parking spot")
+                }
+                .padding(.leading, 14).padding(.trailing, 4)
+                .background(Color.card, in: RoundedRectangle(cornerRadius: 16))
+                .confirmationDialog("Forget the parking spot?", isPresented: $askFound, titleVisibility: .visible) {
+                    Button("Forget it", role: .destructive) { store.parked = nil }
+                }
+            }
+    }
+
+    /// Arrow towards a place, as seen from the way the screen's top points.
+    @ViewBuilder private func arrow(to place: Place) -> some View {
+        if let here = ride.location?.coordinate, let facing = ride.facing {
+            Image(systemName: "location.north.fill")
+                .font(.title3)
+                .foregroundStyle(Color.pick(Color(red: 0.42, green: 0.86, blue: 1), Color(red: 0, green: 0.3, blue: 0.95)))
+                .rotationEffect(.degrees(bearing(here.latitude, here.longitude, place.lat, place.lng) - facing))
+                .accessibilityHidden(true)
         }
-        .padding(.horizontal, 16)
-        .padding(.bottom, 44)       // room for the page dots
     }
 
     private func span(_ seconds: Double) -> String {
@@ -265,10 +415,11 @@ struct Dial: View {
     let hot: Bool
     var push = 0.0              // −1…1 sideways shove: the inside floats a little within the rim
     var accel = 0.0             // m/s²; speeding up makes the ring glow harder
+    @Environment(\.colorScheme) private var scheme
     private let full = 70.0     // km/h at which the ring has gone all the way round
 
-    private static let rim = Color(red: 0.18, green: 0.20, blue: 0.26)
-    private static let band = Color(red: 0.12, green: 0.155, blue: 0.21)
+    private static let rim = Color.pick(Color(red: 0.18, green: 0.20, blue: 0.26), .black)
+    private static let band = Color.pick(Color(red: 0.12, green: 0.155, blue: 0.21), Color(white: 0.84))
     // Light and shade across the ring, inner edge first: a bright outer lip and a dip in the middle make it look curved.
     private static let curve = Gradient(stops: [
         .init(color: .white.opacity(0.03), location: 0),
@@ -277,10 +428,10 @@ struct Dial: View {
         .init(color: .white.opacity(0.05), location: 0.93),
         .init(color: .white.opacity(0.13), location: 1),
     ])
-    private static let label = Color(red: 0.56, green: 0.61, blue: 0.75)
+    private static let label = Color.pick(Color(red: 0.56, green: 0.61, blue: 0.75), .black)
     // Top of the dial first, bottom second.
-    private static let cool = [Color(red: 0.12, green: 0.40, blue: 1), Color(red: 0.42, green: 0.86, blue: 1)]
-    private static let warm = [Color(red: 1, green: 0.18, blue: 0.38), Color(red: 1, green: 0.56, blue: 0.72)]
+    private static let cool = [Color(red: 0.12, green: 0.40, blue: 1), Color.pick(Color(red: 0.42, green: 0.86, blue: 1), Color(red: 0, green: 0.22, blue: 0.9))]
+    private static let warm = [Color.pick(Color(red: 1, green: 0.18, blue: 0.38), Color(red: 0.85, green: 0, blue: 0.1)), Color.pick(Color(red: 1, green: 0.56, blue: 0.72), Color(red: 0.85, green: 0, blue: 0.1))]
 
     var body: some View {
         GeometryReader { geo in
@@ -288,28 +439,33 @@ struct Dial: View {
             let ring = d * 0.07
             let colours = hot ? Self.warm : Self.cool
             let boost = max(0, min(1, accel / 2.5))             // 0…1, full at 2.5 m/s²
+            let sun = scheme == .light                          // plain black on white, no glow and no sky
             ZStack {
                 Circle().strokeBorder(Self.rim, lineWidth: d * 0.035)
-                    .shadow(color: colours[0].opacity(0.3 + 0.4 * boost), radius: d * 0.08)
+                    .shadow(color: sun ? .clear : colours[0].opacity(0.3 + 0.4 * boost), radius: d * 0.08)
                 ZStack {
                     Circle().fill(Self.band)
                     Circle().trim(from: 0, to: min(kmh / full, 1))
                         .rotation(.degrees(90))             // starts at the bottom; the colours stay upright
                         .stroke(LinearGradient(colors: colours, startPoint: .top, endPoint: .bottom), style: StrokeStyle(lineWidth: ring))
                         .padding(ring / 2)
-                        .shadow(color: colours[1].opacity(0.45 + 0.5 * boost), radius: ring * (0.3 + 0.6 * boost))
+                        .shadow(color: sun ? .clear : colours[1].opacity(0.45 + 0.5 * boost), radius: ring * (0.3 + 0.6 * boost))
                         .animation(.linear(duration: 1), value: kmh)        // GPS sends one speed a second; glide between them
-                    Circle().fill(RadialGradient(gradient: Self.curve, center: .center, startRadius: d * 0.453 - ring, endRadius: d * 0.453))
-                    Stars(kmh: kmh, accel: accel).padding(ring)
+                    if sun {
+                        Circle().fill(.white).padding(ring)
+                    } else {
+                        Circle().fill(RadialGradient(gradient: Self.curve, center: .center, startRadius: d * 0.453 - ring, endRadius: d * 0.453))
+                        Stars(kmh: kmh, accel: accel).padding(ring)
+                    }
                     Text("km / h")
-                        .font(.system(size: d * 0.05))
+                        .font(.system(size: d * (sun ? 0.065 : 0.05), weight: sun ? .bold : .regular))
                         .foregroundStyle(Self.label)
                         .offset(y: -d * 0.22)
                     Text(String(format: "%.1f", kmh))
-                        .font(.system(size: d * 0.29, weight: .medium))
+                        .font(.system(size: d * 0.29, weight: sun ? .bold : .medium))
                         .lineLimit(1).minimumScaleFactor(0.5)
-                        .foregroundStyle(.white)
-                        .frame(width: d * 0.66)
+                        .foregroundStyle(sun ? Color.black : .white)
+                        .frame(width: d * 0.68)
                 }
                 .padding(d * 0.047)         // a hair more than the rim, which leaves the thin dark line between them
                 .offset(x: push * d * 0.03)
@@ -408,12 +564,12 @@ struct Stat: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.caption).foregroundStyle(.secondary)
+            Text(title).font(.caption).foregroundStyle(Color.soft)
             Text(value).font(.title3.weight(.semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 10).padding(.horizontal, 14)
-        .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 16))
+        .background(Color.card, in: RoundedRectangle(cornerRadius: 16))
         .accessibilityElement(children: .combine)
     }
 }
@@ -426,6 +582,7 @@ struct MorePage: View {
     @AppStorage("limit") private var limit = 25.0
     @AppStorage("flipSlide") private var flip = false
     @AppStorage("voice") private var voice = true
+    @AppStorage("sun") private var sun = false
     @Binding var note: String
     @State private var importing = false
     @State private var showPlaces = false
@@ -452,27 +609,30 @@ struct MorePage: View {
                     Stepper("Colour change above \(Int(limit)) km/h", value: $limit, in: 5...100, step: 5)
                     Toggle("Flip the slide direction", isOn: $flip)
                     Toggle("Voice directions", isOn: $voice)
+                    Toggle("Sun mode", isOn: $sun)
                     Button("Reset trip", role: .destructive) { ride.resetTrip() }
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .padding(14)
-                .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 16))
+                .background(Color.card, in: RoundedRectangle(cornerRadius: 16))
 
                 VStack(alignment: .leading, spacing: 14) {
                     Button("Starred places (\(store.places.count))") { showPlaces = true }
-                    Text("All your stars at once:").font(.footnote).foregroundStyle(.secondary)
+                    Text("All your stars at once:").font(.footnote).foregroundStyle(Color.soft)
                     // "local_actions" is Google's own name for "Maps (your places)"; the link opens Takeout with only that ticked.
                     Link("1. Open Google Takeout", destination: URL(string: "https://takeout.google.com/settings/takeout/custom/local_actions")!)
                     Text("Only “Maps (your places)” should be ticked. Create the export, download the zip and unzip it in the Files app.")
-                        .font(.footnote).foregroundStyle(.secondary)
+                        .font(.footnote).foregroundStyle(Color.soft)
                     Button("2. Import Saved Places.json") { importing = true }
                     Text("One new place later: in Google Maps tap Share, then Copy link, and open this app.")
-                        .font(.footnote).foregroundStyle(.secondary)
+                        .font(.footnote).foregroundStyle(Color.soft)
                     if !note.isEmpty { Text(note).font(.footnote) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(14)
-                .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 16))
+                .background(Color.card, in: RoundedRectangle(cornerRadius: 16))
+
+                Link("Weather data by Open-Meteo.com", destination: URL(string: "https://open-meteo.com/")!).font(.caption2)
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 44)
@@ -530,7 +690,7 @@ struct PlacesList: View {
                 ForEach(store.places) { place in Text(place.name) }
                     .onDelete { store.places.remove(atOffsets: $0) }
             }
-            .overlay { if store.places.isEmpty { Text("No starred places yet").foregroundStyle(.secondary) } }
+            .overlay { if store.places.isEmpty { Text("No starred places yet").foregroundStyle(Color.soft) } }
             .navigationTitle("Starred places")
             .toolbar { EditButton() }
         }

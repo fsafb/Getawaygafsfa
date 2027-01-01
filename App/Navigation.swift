@@ -4,12 +4,12 @@ import Combine
 import MapKit
 import SwiftUI
 
-/// Asks FOSSGIS's free OpenStreetMap route server for a cycling route. Nil if it can't be reached or finds none.
+/// Asks FOSSGIS's free OpenStreetMap route server for a cycling route, or a walking one. Nil if it can't be reached or finds none.
 /// Its rules: one request a second at most, a User-Agent that names the app, and credit to OpenStreetMap.
-func fetchRoute(from: CLLocationCoordinate2D, to place: Place) async -> Route? {
+func fetchRoute(from: CLLocationCoordinate2D, to place: Place, onFoot: Bool) async -> Route? {
     let ask: [String: Any] = [
         "locations": [["lat": from.latitude, "lon": from.longitude], ["lat": place.lat, "lon": place.lng]],
-        "costing": "bicycle", "directions_options": ["units": "kilometers", "language": "en-US"],
+        "costing": onFoot ? "pedestrian" : "bicycle", "directions_options": ["units": "kilometers", "language": "en-US"],
     ]
     guard let json = try? JSONSerialization.data(withJSONObject: ask) else { return nil }
     var request = URLRequest(url: URL(string: "https://valhalla1.openstreetmap.de/route")!, timeoutInterval: 6)
@@ -25,14 +25,16 @@ final class Navigator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     @Published private(set) var guide: Guide?       // nil when not navigating
     @Published private(set) var now: Guide.Now?
     private(set) var target: Place?
+    private(set) var onFoot = false
 
     private var feed: AnyCancellable?
     private var lastAsk = Date.distantPast
     private let voice = AVSpeechSynthesizer()
 
-    func begin(_ route: Route, to place: Place, ride: Ride) {
+    func begin(_ route: Route, to place: Place, onFoot: Bool, ride: Ride) {
         voice.delegate = self
         target = place
+        self.onFoot = onFoot
         now = nil
         guide = Guide(route: route)
         lastAsk = Date()
@@ -61,7 +63,7 @@ final class Navigator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         let old = guide.route.id
         Task { @MainActor in
             // Only if nobody pressed End, or started another route, in the meantime.
-            guard let route = await fetchRoute(from: here, to: target), self.guide?.route.id == old else { return }
+            guard let route = await fetchRoute(from: here, to: target, onFoot: onFoot), self.guide?.route.id == old else { return }
             self.guide = Guide(route: route)
             say("New route.")
         }
@@ -96,46 +98,72 @@ struct NavScreen: View {
     @EnvironmentObject var ride: Ride
     @AppStorage("voice") private var voice = true
     @AppStorage("limit") private var limit = 25.0
+    @Environment(\.verticalSizeClass) private var height
+    @Environment(\.colorScheme) private var scheme
+    let rain: String?
     let openMaps: (Place) -> Void
+    private var wide: Bool { height == .compact }       // phone mounted sideways
 
     var body: some View {
         ZStack {
-            Color.black.ignoresSafeArea()
+            Color.page.ignoresSafeArea()
             if let guide = nav.guide {
-                GeometryReader { geo in
-                    // The rider is always the map's middle, placed at 64 % of the height: more road ahead, and clear of
-                    // the panel at the bottom. Apple's own tilted map puts up 3D buildings that hide the route, and they
-                    // can't be switched off, so this is the flat map, leaned back here. Being leaned back it has to reach
-                    // far beyond the screen; drawing it at two thirds and enlarging it saves the battery.
-                    ZStack {
-                        FollowMap(route: guide.route, along: guide.along, now: nav.now)
-                            .frame(width: 520, height: 1450)
-                            .scaleEffect(1.5)
-                            .rotation3DEffect(.degrees(45), axis: (x: 1, y: 0, z: 0), perspective: 1.45)
-                        RiderMark()
+                if wide {
+                    HStack(spacing: 0) {
+                        VStack(spacing: 8) {
+                            Dial(kmh: ride.kmh, hot: ride.kmh > limit, accel: ride.accel)
+                            info(guide)
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.top, 10)
+                        .frame(width: 262)
+                        ZStack(alignment: .top) {
+                            map(guide).clipped().ignoresSafeArea()
+                            VStack(spacing: 8) { turnBox; RainPill(text: rain) }.padding(.top, 10)
+                        }
                     }
-                    .position(x: geo.size.width / 2, y: geo.size.height * 0.64)
-                    // The far end fades into the dark.
-                    LinearGradient(colors: [.black, .black.opacity(0)], startPoint: UnitPoint(x: 0.5, y: 0.13), endPoint: UnitPoint(x: 0.5, y: 0.36))
-                }
-                .ignoresSafeArea()
-                VStack(spacing: 0) {
-                    turnBox
-                    Spacer()
-                    panel(guide)
+                } else {
+                    map(guide).ignoresSafeArea()
+                    VStack(spacing: 8) {
+                        turnBox
+                        RainPill(text: rain)
+                        Spacer()
+                        panel(guide)
+                    }
                 }
             }
+        }
+        .onChange(of: voice) { on in if !on { nav.hush() } }
+    }
+
+    private func map(_ guide: Guide) -> some View {
+        GeometryReader { geo in
+            // The rider is always the map's middle, placed below the screen's middle: more road ahead, and upright it is
+            // clear of the panel at the bottom. Apple's own tilted map puts up 3D buildings that hide the route, and they
+            // can't be switched off, so this is the flat map, leaned back here. Being leaned back it has to reach
+            // far beyond the screen; drawing it at two thirds and enlarging it saves the battery.
+            let size = wide ? CGSize(width: 700, height: 900) : CGSize(width: 520, height: 1450)
+            ZStack {
+                FollowMap(route: guide.route, along: guide.along, now: nav.now, sun: scheme == .light)
+                    .frame(width: size.width, height: size.height)
+                    .scaleEffect(1.5)
+                    .rotation3DEffect(.degrees(45), axis: (x: 1, y: 0, z: 0), perspective: max(size.width, size.height) / 1000)
+                RiderMark()
+            }
+            .position(x: geo.size.width / 2, y: geo.size.height * (wide ? 0.76 : 0.64))
+            // The far end fades out.
+            LinearGradient(colors: [.page, .page.opacity(0)], startPoint: UnitPoint(x: 0.5, y: wide ? 0 : 0.13), endPoint: UnitPoint(x: 0.5, y: 0.36))
         }
     }
 
     private var turnBox: some View {
         HStack(spacing: 18) {
             Image(systemName: nav.now?.arrived == true ? "flag.checkered" : nav.now?.turn?.symbol ?? "arrow.up")
-                .font(.system(size: 46, weight: .bold))
+                .font(.system(size: wide ? 34 : 46, weight: .bold))
                 .frame(width: 62)
             VStack(alignment: .leading, spacing: 2) {
                 if let now = nav.now, !now.arrived {
-                    Text(shown(now.toTurn)).font(.system(size: 42, weight: .bold)).monospacedDigit()
+                    Text(shown(now.toTurn)).font(.system(size: wide ? 30 : 42, weight: .bold)).monospacedDigit()
                 }
                 Text(turnText).font(.title3.weight(.medium)).lineLimit(2).minimumScaleFactor(0.7).foregroundStyle(.white.opacity(0.9))
             }
@@ -143,7 +171,7 @@ struct NavScreen: View {
         }
         .foregroundStyle(.white)
         .padding(.horizontal, 20)
-        .frame(minHeight: 112)
+        .frame(minHeight: wide ? 76 : 112)
         .background(Color(red: 0.11, green: 0.36, blue: 1), in: RoundedRectangle(cornerRadius: 28))
         .shadow(color: .black.opacity(0.5), radius: 14, y: 8)
         .padding(.horizontal, 12)
@@ -162,36 +190,38 @@ struct NavScreen: View {
             Dial(kmh: ride.kmh, hot: ride.kmh > limit, accel: ride.accel)
                 .frame(width: 176, height: 176)
                 .padding(.top, -24)
+            info(guide).padding(.top, 18)
+        }
+        .padding(.horizontal, 14)
+        .background(alignment: .top) {
+            UnevenTop().fill(Color.pick(Color(red: 0.04, green: 0.05, blue: 0.08), .white)).ignoresSafeArea(edges: .bottom)
+        }
+    }
+
+    private func info(_ guide: Guide) -> some View {
             VStack(alignment: .leading, spacing: 9) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("\(shown(nav.now?.left ?? guide.route.length)) · \(max(1, Int(((nav.now?.seconds ?? guide.route.seconds) / 60).rounded()))) min")
                         .font(.title2.weight(.bold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
-                    Text(nav.target?.name ?? "").font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                    Text(nav.target?.name ?? "").font(.subheadline).foregroundStyle(Color.soft).lineLimit(1)
                 }
                 HStack(spacing: 8) {
                     key("Google Maps") { if let target = nav.target { openMaps(target) } }
                     Button { voice.toggle() } label: {
                         Image(systemName: voice ? "speaker.wave.2.fill" : "speaker.slash.fill")
                             .frame(width: 44, height: 44)
-                            .background(Color.white.opacity(0.12), in: Circle())
+                            .background(Color.card, in: Circle())
                     }
                     .accessibilityLabel(voice ? "Turn the voice off" : "Turn the voice on")
                 }
-                key("End", colour: Color(red: 1, green: 0.42, blue: 0.48), back: Color.red.opacity(0.22)) { withAnimation { nav.end() } }
-                Text("Map: Apple · Route: © OpenStreetMap contributors").font(.system(size: 9)).foregroundStyle(.secondary)
+                key("End", colour: .pick(Color(red: 1, green: 0.42, blue: 0.48), .white), back: .pick(.red.opacity(0.22), .red)) { withAnimation { nav.end() } }
+                Text("Map: Apple · Route: © OpenStreetMap contributors").font(.system(size: 9)).foregroundStyle(Color.soft)
                     .lineLimit(1).minimumScaleFactor(0.6)
             }
-            .foregroundStyle(.white)
-            .padding(.top, 18)
-        }
-        .padding(.horizontal, 14)
-        .background(alignment: .top) {
-            UnevenTop().fill(Color(red: 0.04, green: 0.05, blue: 0.08)).ignoresSafeArea(edges: .bottom)
-        }
-        .onChange(of: voice) { on in if !on { nav.hush() } }
+            .foregroundStyle(Color.primary)
     }
 
-    private func key(_ title: String, colour: Color = .white, back: Color = .white.opacity(0.12), action: @escaping () -> Void) -> some View {
+    private func key(_ title: String, colour: Color = .primary, back: Color = .card, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title).font(.callout.weight(.semibold)).foregroundStyle(colour).lineLimit(1).minimumScaleFactor(0.7)
                 .frame(maxWidth: .infinity, minHeight: 44)
@@ -215,7 +245,7 @@ struct RiderMark: View {
                 p.move(to: CGPoint(x: 26, y: 0)); p.addLine(to: CGPoint(x: 52, y: 62))
                 p.addLine(to: CGPoint(x: 26, y: 50)); p.addLine(to: CGPoint(x: 0, y: 62)); p.closeSubpath()
             }
-            .fill(.white)
+            .fill(Color.pick(.white, Color(red: 0, green: 0.1, blue: 0.45)))
             .frame(width: 52, height: 62)
         }
         .rotation3DEffect(.degrees(40), axis: (x: 1, y: 0, z: 0))
@@ -225,17 +255,17 @@ struct RiderMark: View {
     }
 }
 
-/// Apple's map in the dark look, turned the way the rider is going, with the rider in the middle.
+/// Apple's map, dark or in sun mode bright, turned the way the rider is going, with the rider in the middle.
 struct FollowMap: UIViewRepresentable {
     let route: Route
     let along: Double
     let now: Guide.Now?
+    let sun: Bool
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIView(context: Context) -> MKMapView {
         let map = MKMapView()
-        map.overrideUserInterfaceStyle = .dark
         let look = MKStandardMapConfiguration(elevationStyle: .flat, emphasisStyle: .muted)
         look.pointOfInterestFilter = .excludingAll
         map.preferredConfiguration = look
@@ -247,6 +277,8 @@ struct FollowMap: UIViewRepresentable {
 
     func updateUIView(_ map: MKMapView, context: Context) {
         let me = context.coordinator
+        map.overrideUserInterfaceStyle = sun ? .light : .dark
+        me.sun = sun
         if me.shownRoute != route.id {
             me.shownRoute = route.id
             map.removeOverlays(map.overlays)
@@ -262,6 +294,7 @@ struct FollowMap: UIViewRepresentable {
         }
         // The part already ridden disappears, a few metres late because the map is still gliding there.
         for renderer in me.renderers.values {
+            renderer.strokeColor = me.colour(of: renderer.overlay)
             renderer.strokeStart = route.length > 0 ? max(0, along - 8) / route.length : 0
             renderer.setNeedsDisplay()
         }
@@ -287,14 +320,20 @@ struct FollowMap: UIViewRepresentable {
         var shownRoute: UUID?
         var glow, line: MKPolyline?
         var renderers: [ObjectIdentifier: MKPolylineRenderer] = [:]
+        var sun = false
         var landed = false
         var flying = Date.distantPast
         var last: CLLocationCoordinate2D?
 
+        func colour(of overlay: MKOverlay) -> UIColor {
+            if overlay === glow { return UIColor(red: 0.17, green: 0.45, blue: 1, alpha: 0.45) }
+            return sun ? UIColor(red: 0, green: 0.28, blue: 0.95, alpha: 1) : UIColor(red: 0.36, green: 0.7, blue: 1, alpha: 1)
+        }
+
         func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
             let renderer = MKPolylineRenderer(overlay: overlay)
             let isGlow = overlay === glow
-            renderer.strokeColor = isGlow ? UIColor(red: 0.17, green: 0.45, blue: 1, alpha: 0.45) : UIColor(red: 0.36, green: 0.7, blue: 1, alpha: 1)
+            renderer.strokeColor = colour(of: overlay)
             renderer.lineWidth = isGlow ? 14 : 7
             renderer.lineCap = .round
             renderer.lineJoin = .round

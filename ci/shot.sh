@@ -29,19 +29,6 @@ print(phones[0] if phones else "")')
   # One starred place, so the first page shows a distance.
   DATA=$(xcrun simctl get_app_container "$SIM" "$ID" data)
   echo '[{"id":"6F1B0B7E-0000-4000-8000-000000000001","name":"Englischer Garten","lat":48.152,"lng":11.592}]' > "$DATA/Documents/places.json"
-  xcrun simctl launch "$SIM" "$ID" -page 0
-  sleep 12
-  xcrun simctl io "$SIM" screenshot results/page1.png
-  xcrun simctl terminate "$SIM" "$ID"
-  xcrun simctl launch "$SIM" "$ID" -page 0 -limit 15       # same ride, colour change set to 15 km/h
-  sleep 10
-  xcrun simctl io "$SIM" screenshot results/page1-fast.png
-  xcrun simctl terminate "$SIM" "$ID"
-  xcrun simctl launch "$SIM" "$ID" -page 0 -demoAccel 2.5  # the speeding-up look
-  sleep 10
-  xcrun simctl io "$SIM" screenshot results/page1-accel.png
-  xcrun simctl terminate "$SIM" "$ID"
-
   # PANIC and the navigation, riding along the real route.
   curl -s -A "Getaway/0.1 (private iPhone app, test ride)" -H "Content-Type: application/json" https://valhalla1.openstreetmap.de/route \
     -d '{"locations":[{"lat":48.137154,"lon":11.57549},{"lat":48.152,"lon":11.592}],"costing":"bicycle"}' > ride.json
@@ -57,16 +44,22 @@ for c in text.encode():
 print(" ".join(out))
 PY
   xcrun simctl location "$SIM" start --speed=6.5 $(cat ride.txt)
-  xcrun simctl io "$SIM" recordVideo --codec=h264 --force film.mov &
-  FILM=$!
-  sleep 4       # it takes a moment until it really films
-  xcrun simctl launch "$SIM" "$ID" -page 0 -demoPanic 1
-  for i in 1 2 3 4 5 6 7 8 9; do sleep 5; xcrun simctl io "$SIM" screenshot results/nav$i.png; done
-  kill -INT $FILM; wait $FILM
-  ls -l film.mov
-  # GitHub refuses files over 100 MB, and this Mac has no working video converter of its own.
-  python3 -m venv ff && ff/bin/pip install -q imageio-ffmpeg
-  "$(ff/bin/python -c 'import imageio_ffmpeg as f; print(f.get_ffmpeg_exe())')" -v error -y -i film.mov -vf scale=-2:1100,fps=30 -pix_fmt yuv420p -crf 26 results/nav.mp4
-  find results -size +40M -delete
+  # Each look, always on the same ride. "parked" is a saved parking spot, written the way iOS passes data along.
+  PARKED="<$(printf '{"id":"6F1B0B7E-0000-4000-8000-000000000002","name":"your parked ride","lat":48.1385,"lng":11.5745}' | xxd -p | tr -d '\n')>"
+  look() {      # name of the picture, seconds to wait, launch options
+    name=$1; wait=$2; shift 2
+    xcrun simctl launch "$SIM" "$ID" "$@"
+    sleep "$wait"
+    xcrun simctl io "$SIM" screenshot "results/$name.png"
+    xcrun simctl terminate "$SIM" "$ID"
+  }
+  look page1 10 -page 0
+  look page1-parked 10 -page 0 -parked "$PARKED" -demoRain "Rain in about 20 min"
+  look page1-sun 10 -page 0 -sun 1
+  look page1-wide 12 -page 0 -demoWide 1 -parked "$PARKED" -demoRain "Rain in about 20 min"
+  look nav 18 -page 0 -demoPanic 1
+  look nav-sun 18 -page 0 -demoPanic 1 -sun 1
+  look nav-wide 20 -page 0 -demoPanic 1 -demoWide 1 -demoRain "Rain in about 20 min"
+  look nav-wide-sun 20 -page 0 -demoPanic 1 -demoWide 1 -sun 1
 } > results/shot.txt 2>&1
 exit 0

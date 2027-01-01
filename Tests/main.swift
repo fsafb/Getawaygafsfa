@@ -72,6 +72,16 @@ check(near(coordinates(inLink: "https://www.google.com/maps/search/48.137154,+11
 check(near(coordinates(in: "<meta content=\"https://maps.google.com/maps/api/staticmap?center=48.137154%2C11.57549&amp;zoom=17\">")?.lat, 48.137154), "position from the page's preview picture")
 check(coordinates(inLink: "https://www.google.com/maps?q=0.0,0.0") == nil && coordinates(inLink: "https://www.google.com/maps?q=148.5,11.5") == nil, "impossible positions refused")
 
+// Rain: quarters ending at 900, 1800, … seconds; it is 300 now.
+let ends = (1...8).map { Double($0) * 900 }
+check(rainText(ends: ends, amounts: [0, 0, 0, 0, 0, 0, 0, 0], now: 300) == nil, "dry")
+check(rainText(ends: ends, amounts: [0, 0, 0.4, 1, 0, 0, 0, 0], now: 300) == "Rain in about 25 min", "rain starting at 1800")
+check(rainText(ends: ends, amounts: [0.5, 0.2, 0, 0, 0, 0, 0, 0], now: 300) == "Rain, dry in about 25 min", "raining now")
+check(rainText(ends: ends, amounts: [1, 1, 1, 1, 1, 1, 1, 1], now: 300) == "Rain for the next hour", "no end in sight")
+check(rainText(ends: ends, amounts: [0, 0, 0, 0, 0, 0, 2, 2], now: 300) == nil, "rain in 85 minutes isn't worth a warning yet")
+check(rainText(ends: ends, amounts: [9, 0, 0, 0, 0, 0, 0, 0], now: 950) == nil, "past rain is forgotten")
+check(rainText(ends: [], amounts: [], now: 0) == nil, "no forecast, no warning")
+
 // 0–25 timer: standing, then +5 km/h every second. Rolling starts between t=10 and t=11, 25 km/h is reached at t=15.
 var s = Sprint()
 s.feed(kmh: 30, at: 0); check(!s.running && s.result == nil, "no timing when the app opens mid-ride")

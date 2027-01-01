@@ -3,6 +3,11 @@ import CoreLocation
 import CoreMotion
 import UIKit
 
+/// How the app's screen is turned right now.
+var screenSide: UIInterfaceOrientation {
+    (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.interfaceOrientation ?? .portrait
+}
+
 final class Ride: NSObject, ObservableObject, CLLocationManagerDelegate {
     @Published var kmh = 0.0
     @Published var accel = 0.0      // m/s², from how the GPS speed changes; + = speeding up
@@ -19,7 +24,7 @@ final class Ride: NSObject, ObservableObject, CLLocationManagerDelegate {
     private var last: CLLocation?
     private var lastMoved = Date()
 
-    /// Which way the phone's top points, in compass degrees. While riding, the GPS direction of travel is used,
+    /// Which way the screen's top points, in compass degrees. While riding, the GPS direction of travel is used,
     /// because a compass next to a motor and a metal handlebar can be off; at a standstill, the compass.
     var facing: Double? {
         if kmh > 5, let course = location?.course, course >= 0 { return course }
@@ -91,6 +96,9 @@ final class Ride: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateHeading newHeading: CLHeading) {
+        // Named the other way round: the phone turned left is the screen turned right.
+        let side: CLDeviceOrientation = screenSide == .landscapeRight ? .landscapeLeft : screenSide == .landscapeLeft ? .landscapeRight : .portrait
+        if manager.headingOrientation != side { manager.headingOrientation = side }
         heading = newHeading.trueHeading >= 0 ? newHeading.trueHeading : newHeading.magneticHeading
     }
 
@@ -103,7 +111,9 @@ final class Motion: ObservableObject {
 
     private let manager = CMMotionManager()
     private var rawLean = 0.0
-    private var leanZero = UserDefaults.standard.double(forKey: "leanZero")
+    // Kept apart for upright and sideways, which are two different mounts.
+    private var leanZero = ["leanZero": UserDefaults.standard.double(forKey: "leanZero"), "leanZeroWide": UserDefaults.standard.double(forKey: "leanZeroWide")]
+    private var zeroKey: String { screenSide.isLandscape ? "leanZeroWide" : "leanZero" }
 
     func start() {
         guard manager.isDeviceMotionAvailable, !manager.isDeviceMotionActive else { return }
@@ -114,15 +124,16 @@ final class Motion: ObservableObject {
             // Spin around the "down" direction is the turning of the bike, however the phone is mounted or tilted.
             let yaw = spin.x * down.x + spin.y * down.y + spin.z * down.z
             self.turn += (yaw - self.turn) * 0.15           // smoothed so handlebar wobble doesn't shake the dial
-            // Lean = how far the phone's left-right axis dips. Assumes the phone is mounted upright (portrait).
-            self.rawLean = asin(max(-1, min(1, down.x))) * 180 / .pi
-            self.lean = self.rawLean - self.leanZero
+            // Lean = how far the screen's right side dips.
+            let side = screenSide == .landscapeRight ? -down.y : screenSide == .landscapeLeft ? down.y : down.x
+            self.rawLean = asin(max(-1, min(1, side))) * 180 / .pi
+            self.lean = self.rawLean - (self.leanZero[self.zeroKey] ?? 0)
         }
     }
 
     /// Calls the current position "upright", for a mount that doesn't sit perfectly level.
     func zeroLean() {
-        leanZero = rawLean
-        UserDefaults.standard.set(leanZero, forKey: "leanZero")
+        leanZero[zeroKey] = rawLean
+        UserDefaults.standard.set(rawLean, forKey: zeroKey)
     }
 }
