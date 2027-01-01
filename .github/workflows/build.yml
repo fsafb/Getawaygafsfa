@@ -1,7 +1,9 @@
 name: Build
 
-# Checks the logic, builds the app on a Mac, takes pictures of it in an iPhone simulator on a pretend ride,
-# and saves the results (Getaway.ipa, the pictures, the build messages) on the branch "ci-results".
+# Two jobs side by side, each on its own Mac:
+#   build    - checks the logic and builds Getaway.ipa; saved on the branch "ci-results" after about 2 minutes
+#   pictures - takes pictures of the app in an iPhone simulator on a pretend ride; saved on "ci-pictures" (about 10 minutes,
+#              nearly all of it the simulator starting up)
 on:
   push:
     branches: [main, "build-*"]
@@ -21,7 +23,7 @@ defaults:
 jobs:
   build:
     runs-on: macos-latest
-    timeout-minutes: 40
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
 
@@ -51,19 +53,23 @@ jobs:
           fi
           exit ${status:-0}
 
-      - name: Pictures from the simulator
-        if: ${{ !cancelled() }}
-        run: ci/shot.sh
-
       - name: Save the results
         if: ${{ !cancelled() }}     # a run cancelled by a newer push must not wipe the last good .ipa
         env:
           TOKEN: ${{ github.token }}
-        run: |
-          mkdir -p results && cd results
-          echo "commit $GITHUB_SHA, branch $GITHUB_REF_NAME, run $GITHUB_RUN_NUMBER" > run.txt
-          git init -q -b ci-results
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A && git commit -qm "Results of run $GITHUB_RUN_NUMBER ($GITHUB_SHA)"
-          git push -f "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" ci-results
+        run: ci/save.sh ci-results
+
+  pictures:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Pictures from the simulator
+        run: ci/shot.sh
+
+      - name: Save the pictures
+        if: ${{ !cancelled() }}
+        env:
+          TOKEN: ${{ github.token }}
+        run: ci/save.sh ci-pictures

@@ -444,8 +444,13 @@ struct MorePage: View {
 
                 VStack(alignment: .leading, spacing: 14) {
                     Button("Starred places (\(store.places.count))") { showPlaces = true }
-                    Button("Import Saved Places from Google Takeout") { importing = true }
-                    Text("New place later: in Google Maps tap Share, then Copy link, and open this app.")
+                    Text("All your stars at once:").font(.footnote).foregroundStyle(.secondary)
+                    // "local_actions" is Google's own name for "Maps (your places)"; the link opens Takeout with only that ticked.
+                    Link("1. Open Google Takeout", destination: URL(string: "https://takeout.google.com/settings/takeout/custom/local_actions")!)
+                    Text("Only “Maps (your places)” should be ticked. Create the export, download the zip and unzip it in the Files app.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                    Button("2. Import Saved Places.json") { importing = true }
+                    Text("One new place later: in Google Maps tap Share, then Copy link, and open this app.")
                         .font(.footnote).foregroundStyle(.secondary)
                     if !note.isEmpty { Text(note).font(.footnote) }
                 }

@@ -8,8 +8,8 @@ Private app: built as an unsigned `.ipa` and installed with SideStore.
 - `App/App.swift`: the two pages, the PANIC lights, settings and the starred places list.
 - `Tests/main.swift`: self-check of the logic. `swiftc App/Logic.swift Tests/main.swift -o check && ./check`
 - `project.yml`: recipe for the Xcode project (`xcodegen generate`).
-- `.github/workflows/build.yml`: every push to `main` or `build-*` builds the app on a Mac and saves `Getaway.ipa`,
-  simulator pictures and the build messages on the branch `ci-results`.
+- `.github/workflows/build.yml`: every push to `main` or `build-*` builds the app on a Mac and saves `Getaway.ipa`
+  and the build messages on the branch `ci-results` (about 2 minutes); simulator pictures follow on `ci-pictures`.
 
 Starred places: export "Maps (your places)" at takeout.google.com, unzip it in the Files app and pick
 `Saved Places.json` on the app's second page. Later, add a place with Share → Copy link in Google Maps and open the app.

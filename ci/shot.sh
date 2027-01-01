@@ -3,6 +3,8 @@
 # and takes a picture of each page. Only for looking at; it never fails the build.
 set -uo pipefail
 mkdir -p results
+brew list xcodegen > /dev/null 2>&1 || brew install xcodegen
+xcodegen generate > /dev/null
 xcodebuild -project Getaway.xcodeproj -scheme Getaway -configuration Debug -sdk iphonesimulator \
   -destination 'generic/platform=iOS Simulator' -derivedDataPath dd ARCHS=arm64 build > sim-build.log 2>&1 \
   || { grep -E "error|BUILD FAILED" sim-build.log | sort -u | head -50 | tee results/sim-build.txt; exit 0; }
