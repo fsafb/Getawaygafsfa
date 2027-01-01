@@ -17,6 +17,7 @@ final class Ride: NSObject, ObservableObject, CLLocationManagerDelegate {
 
     private let manager = CLLocationManager()
     private var last: CLLocation?
+    private var lastMoved = Date()
 
     /// Best position there is right now, even an older one, so PANIC still works before the first fresh fix.
     var lastKnown: CLLocation? { location ?? manager.location }
@@ -26,6 +27,11 @@ final class Ride: NSObject, ObservableObject, CLLocationManagerDelegate {
         manager.desiredAccuracy = kCLLocationAccuracyBestForNavigation
         manager.activityType = .otherNavigation
         manager.requestWhenInUseAuthorization()
+        // The trip keeps counting while another app (Google Maps) is in front. iOS shows its blue location marker then.
+        manager.allowsBackgroundLocationUpdates = true
+        manager.showsBackgroundLocationIndicator = true
+        manager.pausesLocationUpdatesAutomatically = false      // iOS's own pause doesn't restart by itself after a red light
+        lastMoved = Date()
         manager.startUpdatingLocation()
         manager.startUpdatingHeading()
         UIDevice.current.isBatteryMonitoringEnabled = true
@@ -64,11 +70,17 @@ final class Ride: NSObject, ObservableObject, CLLocationManagerDelegate {
             }
             topKmh = max(topKmh, now)
             sprint.feed(kmh: now, at: fix.timestamp.timeIntervalSinceReferenceDate)
+            if now > 0 { lastMoved = fix.timestamp }
             kmh = now
             last = fix
             location = fix
         }
         saveTrip()
+        // Forgotten in the background: after 15 minutes without moving, GPS is let go so it can't drain the battery.
+        // Opening the app switches it back on.
+        if UIApplication.shared.applicationState == .background, Date().timeIntervalSince(lastMoved) > 900 {
+            manager.allowsBackgroundLocationUpdates = false
+        }
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateHeading newHeading: CLHeading) {
