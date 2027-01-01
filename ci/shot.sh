@@ -23,25 +23,11 @@ print(phones[0] if phones else "")')
   xcrun simctl privacy "$SIM" grant location "$ID"
   xcrun simctl location "$SIM" start --speed=6.5 48.137154,11.575490 48.160000,11.575490
   xcrun simctl launch "$SIM" "$ID" -page 1
-  sleep 30      # the very first launch after the simulator boots can take a while
-  xcrun simctl io "$SIM" screenshot results/page2.png
+  sleep 20
   xcrun simctl terminate "$SIM" "$ID"
   # One starred place, so the first page shows a distance.
   DATA=$(xcrun simctl get_app_container "$SIM" "$ID" data)
   echo '[{"id":"6F1B0B7E-0000-4000-8000-000000000001","name":"Englischer Garten","lat":48.152,"lng":11.592}]' > "$DATA/Documents/places.json"
-  xcrun simctl launch "$SIM" "$ID" -page 0
-  sleep 12
-  xcrun simctl io "$SIM" screenshot results/page1.png
-  xcrun simctl terminate "$SIM" "$ID"
-  xcrun simctl launch "$SIM" "$ID" -page 0 -limit 15       # same ride, colour change set to 15 km/h
-  sleep 10
-  xcrun simctl io "$SIM" screenshot results/page1-fast.png
-  xcrun simctl terminate "$SIM" "$ID"
-  xcrun simctl launch "$SIM" "$ID" -page 0 -demoAccel 2.5  # the speeding-up look
-  sleep 10
-  xcrun simctl io "$SIM" screenshot results/page1-accel.png
-  xcrun simctl terminate "$SIM" "$ID"
-
   # PANIC and the navigation, riding along the real route.
   curl -s -A "Getaway/0.1 (private iPhone app, test ride)" -H "Content-Type: application/json" https://valhalla1.openstreetmap.de/route \
     -d '{"locations":[{"lat":48.137154,"lon":11.57549},{"lat":48.152,"lon":11.592}],"costing":"bicycle"}' > ride.json
@@ -56,11 +42,15 @@ for c in text.encode():
         axis, value, shift = 1 - axis, 0, 0
 print(" ".join(out))
 PY
-  xcrun simctl location "$SIM" start --speed=6.5 $(cat ride.txt)
   xcrun simctl io "$SIM" recordVideo --codec=h264 --force film.mov &
   FILM=$!
-  xcrun simctl launch "$SIM" "$ID" -page 0 -demoPanic 1
-  for i in 1 2 3 4 5 6 7 8 9; do sleep 5; xcrun simctl io "$SIM" screenshot results/nav$i.png; done
+  sleep 4
+  for test in 1 2; do
+    xcrun simctl location "$SIM" start --speed=6.5 $(cat ride.txt)
+    xcrun simctl launch "$SIM" "$ID" -page 0 -demoPanic 1 -mapTest $test
+    for i in 1 2 3 4; do sleep 8; xcrun simctl io "$SIM" screenshot results/t$test-$i.png; done
+    xcrun simctl terminate "$SIM" "$ID"
+  done
   kill -INT $FILM; wait $FILM
   ls -l film.mov
   # GitHub refuses files over 100 MB, and this Mac has no working video converter of its own.

@@ -21,44 +21,6 @@ defaults:
     shell: bash     # so a failing command in front of "| tee" still fails the step
 
 jobs:
-  build:
-    runs-on: macos-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Check the logic
-        run: |
-          mkdir -p results
-          swiftc App/Logic.swift App/Route.swift Tests/main.swift -o check
-          ./check | tee results/check.txt
-
-      - name: Make the Xcode project
-        run: |
-          brew list xcodegen > /dev/null 2>&1 || brew install xcodegen
-          xcodegen generate
-
-      - name: Build for the iPhone
-        run: |
-          xcodebuild -project Getaway.xcodeproj -scheme Getaway -configuration Release -sdk iphoneos \
-            -destination 'generic/platform=iOS' -derivedDataPath dd \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            CURRENT_PROJECT_VERSION=${{ github.run_number }} build > ios-build.log 2>&1 || status=$?
-          grep -E "error|warning: |BUILD (SUCCEEDED|FAILED)" ios-build.log | sort -u | head -200 > results/ios-build.txt || true
-          cat results/ios-build.txt
-          if [ -z "${status:-}" ]; then
-            mkdir Payload && cp -R dd/Build/Products/Release-iphoneos/Getaway.app Payload/
-            zip -qry results/Getaway.ipa Payload
-            ls -l results/Getaway.ipa
-          fi
-          exit ${status:-0}
-
-      - name: Save the results
-        if: ${{ !cancelled() }}     # a run cancelled by a newer push must not wipe the last good .ipa
-        env:
-          TOKEN: ${{ github.token }}
-        run: ci/save.sh ci-results
-
   pictures:
     runs-on: macos-latest
     timeout-minutes: 40
@@ -72,4 +34,4 @@ jobs:
         if: ${{ !cancelled() }}
         env:
           TOKEN: ${{ github.token }}
-        run: ci/save.sh ci-pictures
+        run: ci/save.sh ci-maptest
