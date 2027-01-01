@@ -500,7 +500,7 @@ struct Endurance: View {
                 }
                 .offset(y: r * 0.5)
                 if top > 0 {
-                    Rectangle().fill(Self.red).frame(width: r * 0.15, height: r * 0.014).offset(x: r * 0.865)
+                    Rectangle().fill(Self.red).frame(width: r * 0.14, height: r * 0.022).offset(x: r * 0.83)       // ends just inside the red band, where red on red would vanish
                         .rotationEffect(Self.angle(top))
                 }
                 Rectangle().fill(Color(red: 1, green: 0.42, blue: 0.12)).frame(width: r * 1.1, height: r * 0.022).offset(x: r * 0.33)     // from a short tail to the marks
