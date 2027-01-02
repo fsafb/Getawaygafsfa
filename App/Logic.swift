@@ -187,6 +187,28 @@ func rainText(ends: [Double], amounts: [Double], now: Double) -> String? {
     return "Rain, dry in about \(about(dry.0 - 900)) min"
 }
 
+// MARK: Map lean
+
+/// Whether the map leans back: it does once you ride (6 km/h) and lies flat again after 4 seconds of standing.
+/// In between it stays as it is, so it doesn't flap at walking pace or at every short stop.
+struct Lean {
+    private(set) var leaned = false
+    private var slowSince: Double?
+
+    mutating func feed(kmh: Double, at time: Double) {
+        if kmh >= 6 {
+            leaned = true
+            slowSince = nil
+        } else if kmh >= 2 {
+            slowSince = nil
+        } else if let since = slowSince {
+            if time - since >= 4 { leaned = false }
+        } else {
+            slowSince = time
+        }
+    }
+}
+
 // MARK: 0–25 km/h timer
 
 /// Arms at a standstill, starts when the wheels roll, stops when the target speed is reached.

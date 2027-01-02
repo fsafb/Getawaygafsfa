@@ -1,4 +1,4 @@
-// The main screens: speedometer page with PANIC, second page with the extra gauges, settings and starred places.
+// The Ride tab with the speedometer and PANIC, the More tab with the extra gauges and settings, and what holds them together.
 import CoreLocation
 import SwiftUI
 import UniformTypeIdentifiers
@@ -146,6 +146,8 @@ struct Root: View {
     @AppStorage("page") private var page = 0
     @AppStorage("clipSeen") private var clipSeen = -1      // the clipboard content that was already offered
     @AppStorage("sun") private var sun = false
+    @AppStorage("dialFace") private var face = DialFace.sky
+    @AppStorage("dialColour") private var look = DialColour.theme
     @StateObject private var rain = RainWatch()
     @State private var oldBrightness: CGFloat?
     @State private var stoodSince: Date?
@@ -159,17 +161,23 @@ struct Root: View {
         ZStack {
             Color.page.ignoresSafeArea()
             TabView(selection: $page) {
-                MainPage(note: $note, panic: { firePanic() }, findParked: { if let spot = store.parked { go(to: spot, as: .parked) } }).tag(0)
-                MorePage(note: $note).tag(1)
+                MainPage(note: $note, panic: { firePanic() }, findParked: { if let spot = store.parked { go(to: spot, as: .parked) } })
+                    .tabItem { Label("Ride", systemImage: "speedometer") }.tag(0)
+                MapPage(note: $note, panic: { firePanic() })
+                    .tabItem { Label("Map", systemImage: "map.fill") }.tag(1)
+                StarsPage(note: $note)
+                    .tabItem { Label("Stars", systemImage: "star.fill") }.tag(2)
+                MorePage()
+                    .tabItem { Label("More", systemImage: "slider.horizontal.3") }.tag(3)
             }
-            .tabViewStyle(.page)
-            .indexViewStyle(.page(backgroundDisplayMode: sun ? .always : .automatic))      // white dots need a backing on white
             if nav.guide != nil { NavScreen(openMaps: { openRoute(to: $0, onFoot: nav.goal.onFoot) }).transition(.opacity).zIndex(1) }
             if panic { PanicLights().transition(.opacity).zIndex(2) }
             // While dimmed, the first tap anywhere only brings the light back.
             if resting { Color.clear.contentShape(Rectangle()).ignoresSafeArea().onTapGesture { stoodSince = Date(); resting = false }.zIndex(3) }
         }
         .environmentObject(rain)
+        .tint(accent)
+        .environment(\.accent, accent)
         .safeAreaInset(edge: .top) { if linkOffer { offerBar } }
         .onAppear { wake() }
         .onChange(of: phase) { now in
@@ -180,10 +188,18 @@ struct Root: View {
         }
         .onChange(of: sun) { _ in light(active: phase == .active) }
         .onChange(of: resting) { _ in light(active: phase == .active) }
-        // Standing still on the ride page for 15 seconds dims the screen to save battery; rolling again brings it back.
-        .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { now in
-            guard ride.kmh < 1, page == 0, nav.guide == nil, !panic, phase == .active else { stoodSince = nil; resting = false; return }
-            if let since = stoodSince { resting = now.timeIntervalSince(since) > 15 } else { stoodSince = now }
+        // Standing still on the Ride tab for 15 seconds dims the screen to save battery; rolling again brings it back.
+        // A loop of its own, because a timer set up in here would start over every time the screen redraws.
+        .task {
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                if ride.kmh < 1, page == 0, nav.guide == nil, !panic, UIApplication.shared.applicationState == .active {
+                    if let since = stoodSince { resting = Date().timeIntervalSince(since) > 15 } else { stoodSince = Date() }
+                } else {
+                    stoodSince = nil
+                    resting = false
+                }
+            }
         }
         .onReceive(ride.$location) { if let here = $0?.coordinate { rain.check(here) } }
         // "demoPanic" is only set by the automatic simulator pictures, which can't press the button.
@@ -197,6 +213,12 @@ struct Root: View {
             if incoming == nil { note = "That link has no place in it." }
             rideToBuddy()
         }
+    }
+
+    /// Arrows, links and highlights take the colour of the picked dial, or the picked colour. PANIC stays red.
+    private var accent: Color {
+        let dark = look == .theme ? face.ring?.first ?? Color(red: 0.3, green: 0.64, blue: 1) : Color(hue: look.hue(), saturation: 0.7, brightness: 1)
+        return Color.pick(dark, Color(red: 0, green: 0.3, blue: 0.95))
     }
 
     private var offerBar: some View {
@@ -266,7 +288,7 @@ struct Root: View {
         guard !panic else { return }
         guard let here = ride.lastKnown?.coordinate else { note = "No GPS position yet. Try again in a moment."; return }
         guard let target = nearest(store.places, lat: here.latitude, lng: here.longitude)?.place else {
-            note = "No starred places yet. Add them on the second page."; return
+            note = "No starred places yet. Add them on the Map or Stars tab."; return
         }
         withAnimation(.easeOut(duration: 0.3)) { panic = true }
         go(to: target, as: .star)
@@ -340,7 +362,6 @@ struct MainPage: View {
     @AppStorage("limit") private var limit = 25.0
     @Environment(\.verticalSizeClass) private var height
     @State private var askFound = false
-    @AppStorage("myName") private var myName = ""
     @Binding var note: String
     let panic: () -> Void
     let findParked: () -> Void
@@ -353,11 +374,11 @@ struct MainPage: View {
                 VStack(spacing: 8) { numbers }
             }
             .padding(.top, 8)
-            .padding(.bottom, 24)
+            .padding(.bottom, 4)
         } else {
             VStack(spacing: 10) { WeatherPills(); dial; numbers }
                 .padding(.horizontal, 16)
-                .padding(.bottom, 44)       // room for the page dots
+                .padding(.bottom, 8)
         }
     }
 
@@ -384,10 +405,9 @@ struct MainPage: View {
     }
 
     @ViewBuilder private var numbers: some View {
-        let hit = ride.location.flatMap { nearest(store.places, lat: $0.coordinate.latitude, lng: $0.coordinate.longitude) }
             HStack(spacing: 10) {
                 Stat("Trip", String(format: "%.2f km", ride.distance / 1000))
-                Stat("Ride time", span(ride.rideTime))
+                Stat("Ride time", rideClock(ride.rideTime))
             }
             HStack(spacing: 10) {
                 Stat("Top", String(format: "%.1f km/h", ride.topKmh))
@@ -399,32 +419,11 @@ struct MainPage: View {
                     .font(.footnote).foregroundStyle(Color.soft).lineLimit(2)
                     .frame(maxWidth: .infinity, minHeight: 18)
             }
-            Button(action: panic) {
-                Text("PANIC")
-                    .font(.system(size: 40, weight: .heavy, design: .rounded))
-                    .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity, minHeight: wide ? 72 : 104)
-                    .background(Color.red, in: RoundedRectangle(cornerRadius: 28))
-            }
-            .accessibilityHint("Opens the route to the nearest starred place")
-            HStack(spacing: 8) {
-                if let hit { arrow(to: hit.place) }
-                Text(hit.map { String(format: "Nearest star: %.0f m · ", $0.metres) + $0.place.name }
-                     ?? (store.places.isEmpty ? "No starred places yet" : "Nearest star: … m"))
-                    .font(.subheadline.weight(.medium)).foregroundStyle(Color.soft)
-                    .lineLimit(1).minimumScaleFactor(0.7)
-                if let here = ride.location?.coordinate {
-                    ShareLink(item: shareText(lat: here.latitude, lng: here.longitude, name: myName, time: Date().timeIntervalSince1970)) {
-                        Image(systemName: "square.and.arrow.up").font(.body.weight(.semibold)).foregroundStyle(Color.primary)
-                            .frame(width: 44, height: 40)
-                            .background(Color.card, in: Capsule())
-                    }
-                    .accessibilityLabel("Send a friend where I am")
-                }
-            }
+            PanicButton(height: wide ? 72 : 104, action: panic)
+            NearestRow()
             if let spot = store.parked {
                 HStack(spacing: 10) {
-                    arrow(to: spot)
+                    TowardsArrow(place: spot)
                     Text("Parked ride: " + (ride.location.map { String(format: "%.0f m", metres($0.coordinate.latitude, $0.coordinate.longitude, spot.lat, spot.lng)) } ?? "… m"))
                         .font(.subheadline.weight(.medium)).lineLimit(1).minimumScaleFactor(0.7)
                     Spacer(minLength: 0)
@@ -440,21 +439,6 @@ struct MainPage: View {
             }
     }
 
-    /// Arrow towards a place, as seen from the way the screen's top points.
-    @ViewBuilder private func arrow(to place: Place) -> some View {
-        if let here = ride.location?.coordinate, let facing = ride.facing {
-            Image(systemName: "location.north.fill")
-                .font(.title3)
-                .foregroundStyle(Color.pick(Color(red: 0.42, green: 0.86, blue: 1), Color(red: 0, green: 0.3, blue: 0.95)))
-                .rotationEffect(.degrees(bearing(here.latitude, here.longitude, place.lat, place.lng) - facing))
-                .accessibilityHidden(true)
-        }
-    }
-
-    private func span(_ seconds: Double) -> String {
-        let s = Int(seconds)
-        return String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60)
-    }
 }
 
 /// The dial, pushed sideways in corners. On its own so only it redraws 30 times a second.
@@ -736,6 +720,7 @@ struct Stars: View {
 }
 
 struct Stat: View {
+    @Environment(\.accent) private var accent
     let title: String
     let value: String
 
@@ -743,7 +728,7 @@ struct Stat: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.caption).foregroundStyle(Color.soft)
+            Text(title).font(.caption).foregroundStyle(accent)
             Text(value).font(.title3.weight(.semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -753,21 +738,18 @@ struct Stat: View {
     }
 }
 
-// MARK: Page 2
+// MARK: More tab
 
 struct MorePage: View {
     @EnvironmentObject var ride: Ride
-    @EnvironmentObject var store: PlaceStore
     @AppStorage("limit") private var limit = 25.0
     @AppStorage("flipSlide") private var flip = false
     @AppStorage("voice") private var voice = true
     @AppStorage("dialColour") private var look = DialColour.theme
     @AppStorage("dialFace") private var inside = DialFace.sky
+    @AppStorage("mapLayout") private var layout = MapLayout.dial
     @AppStorage("myName") private var myName = ""
     @AppStorage("sun") private var sun = false
-    @Binding var note: String
-    @State private var importing = false
-    @State private var showPlaces = false
 
     var body: some View {
         ScrollView {
@@ -787,11 +769,22 @@ struct MorePage: View {
                     Stat("0–25 km/h", ride.sprint.running ? "timing…" : ride.sprint.result.map { String(format: "%.1f s", $0) } ?? "stop, then go")
                 }
 
-                VStack(spacing: 14) {
-                    Stepper("Colour change above \(Int(limit)) km/h", value: $limit, in: 5...100, step: 5)
-                    Toggle("Flip the slide direction", isOn: $flip)
-                    Toggle("Voice directions", isOn: $voice)
-                    Toggle("Sun mode", isOn: $sun)
+                section("Dial") {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 3), spacing: 12) {
+                        ForEach(DialFace.allCases, id: \.self) { face in
+                            Button { inside = face } label: {
+                                VStack(spacing: 4) {
+                                    Image("Face-\(face.rawValue)").resizable().scaledToFit().frame(maxWidth: 92)
+                                        .padding(3)
+                                        .overlay(Circle().strokeBorder(Color.primary, lineWidth: inside == face ? 3 : 0))
+                                    Text(face.name).font(.caption.weight(inside == face ? .bold : .medium))
+                                        .foregroundStyle(inside == face ? Color.primary : Color.soft).lineLimit(1).minimumScaleFactor(0.7)
+                                }
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityAddTraits(inside == face ? .isSelected : [])
+                        }
+                    }
                     HStack(spacing: 4) {
                         Text("Colour").lineLimit(1).minimumScaleFactor(0.8)
                         Spacer(minLength: 0)
@@ -812,72 +805,67 @@ struct MorePage: View {
                             .accessibilityAddTraits(look == colour ? .isSelected : [])
                         }
                     }
-                    HStack {
-                        Text("Dial")
-                        Spacer()
-                        Picker("Dial", selection: $inside) { ForEach(DialFace.allCases, id: \.self) { Text($0.name) } }
-                            .pickerStyle(.menu)
-                    }
-                    HStack {
-                        Text("Your name for sharing")
-                        TextField("optional", text: $myName).multilineTextAlignment(.trailing).submitLabel(.done).textContentType(.givenName)
-                    }
+                }
+
+                section("Ride") {
+                    Stepper("Colour change above \(Int(limit)) km/h", value: $limit, in: 5...100, step: 5)
+                    Toggle("Flip the slide direction", isOn: $flip)
+                    Toggle("Voice directions", isOn: $voice)
+                    Toggle("Sun mode", isOn: $sun)
                     Button("Reset trip", role: .destructive) { ride.resetTrip() }
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .padding(14)
-                .background(Color.card, in: RoundedRectangle(cornerRadius: 16))
 
-                VStack(alignment: .leading, spacing: 14) {
-                    Button("Starred places (\(store.places.count))") { showPlaces = true }
-                    Text("All your stars at once:").font(.footnote).foregroundStyle(Color.soft)
-                    // "local_actions" is Google's own name for "Maps (your places)"; the link opens Takeout with only that ticked.
-                    Link("1. Open Google Takeout", destination: URL(string: "https://takeout.google.com/settings/takeout/custom/local_actions")!)
-                    Text("Only “Maps (your places)” should be ticked. Create the export, download the zip and unzip it in the Files app.")
-                        .font(.footnote).foregroundStyle(Color.soft)
-                    Button("2. Import Saved Places.json") { importing = true }
-                    Text("One new place later: in Google Maps tap Share, then Copy link, and open this app.")
-                        .font(.footnote).foregroundStyle(Color.soft)
-                    if !note.isEmpty { Text(note).font(.footnote) }
+                section("Map") {
+                    HStack(spacing: 10) {
+                        ForEach(MapLayout.allCases, id: \.self) { kind in
+                            Button { layout = kind } label: {
+                                VStack(spacing: 6) {
+                                    MapSketch(kind: kind).frame(width: 62, height: 108)
+                                        .padding(4)
+                                        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Color.primary, lineWidth: layout == kind ? 3 : 0))
+                                    Text(kind.name).font(.caption.weight(layout == kind ? .bold : .medium))
+                                        .foregroundStyle(layout == kind ? Color.primary : Color.soft).lineLimit(1).minimumScaleFactor(0.7)
+                                }
+                                .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(kind.name)
+                            .accessibilityAddTraits(layout == kind ? .isSelected : [])
+                        }
+                    }
+                    Text("How the Map tab looks. Its map lies flat while you stand and leans back once you ride.")
+                        .font(.footnote).foregroundStyle(Color.soft).frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(14)
-                .background(Color.card, in: RoundedRectangle(cornerRadius: 16))
+
+                section("Sharing") {
+                    HStack {
+                        Text("Your name")
+                        TextField("optional", text: $myName).multilineTextAlignment(.trailing).submitLabel(.done).textContentType(.givenName)
+                    }
+                }
 
                 Link("Weather data by Open-Meteo.com", destination: URL(string: "https://open-meteo.com/")!).font(.caption2)
             }
             .padding(.horizontal, 16)
-            .padding(.bottom, 44)
+            .padding(.bottom, 12)
         }
-        .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { importTakeout($0) }
-        .sheet(isPresented: $showPlaces) { PlacesList().environmentObject(store) }
+    }
+
+    private func section<Content: View>(_ title: String, @ViewBuilder _ content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title.uppercased()).font(.caption.weight(.bold)).foregroundStyle(Color.soft).padding(.leading, 6).padding(.top, 8)
+            VStack(spacing: 14) { content() }
+                .padding(14)
+                .frame(maxWidth: .infinity)
+                .background(Color.card, in: RoundedRectangle(cornerRadius: 16))
+        }
     }
 
     private var compassText: String {
         guard let heading = ride.heading else { return "…" }
         let names = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
         return "\(names[Int((heading + 22.5) / 45) % 8]) \(Int(heading))°"
-    }
-
-    private func importTakeout(_ result: Result<URL, Error>) {
-        guard let url = try? result.get() else { return }
-        let allowed = url.startAccessingSecurityScopedResource()
-        defer { if allowed { url.stopAccessingSecurityScopedResource() } }
-        guard let data = try? Data(contentsOf: url), let found = try? parseTakeout(data) else {
-            note = "That isn't the Saved Places file from Google Takeout."; return
-        }
-        let first = store.add(found.places)
-        note = "Added \(first) places."
-        guard !found.links.isEmpty else { return }
-        // Google exported these without a position, so each one is looked up through its link.
-        Task { @MainActor in
-            var added = first, missing = 0
-            for (i, link) in found.links.enumerated() {
-                note = "Added \(added) places. Looking up \(i + 1) of \(found.links.count) more…"
-                if let place = await resolveMapsLink(link.url, name: link.name) { added += store.add([place]) } else { missing += 1 }
-            }
-            note = "Added \(added) places." + (missing > 0 ? " \(missing) had no position and were left out." : "")
-        }
     }
 }
 
@@ -890,21 +878,5 @@ struct LeanTile: View {
             Stat("Lean · tap to zero", degrees == 0 ? "0°" : "\(abs(degrees))° " + (degrees > 0 ? "right" : "left"))
         }
         .buttonStyle(.plain)
-    }
-}
-
-struct PlacesList: View {
-    @EnvironmentObject var store: PlaceStore
-
-    var body: some View {
-        NavigationStack {
-            List {
-                ForEach(store.places) { place in Text(place.name) }
-                    .onDelete { store.places.remove(atOffsets: $0) }
-            }
-            .overlay { if store.places.isEmpty { Text("No starred places yet").foregroundStyle(Color.soft) } }
-            .navigationTitle("Starred places")
-            .toolbar { EditButton() }
-        }
     }
 }

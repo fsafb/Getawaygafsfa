@@ -94,6 +94,14 @@ check(rainText(ends: ends, amounts: [9, 0, 0, 0, 0, 0, 0, 0], now: 950) == nil, 
 check(rainText(ends: [], amounts: [], now: 0) == nil, "no forecast, no warning")
 check(sunsetText(sunset: 5000, now: 5000 - 20 * 60) == "Sunset in 20 min", "sunset in 20 minutes")
 check(sunsetText(sunset: 5000, now: 4990) == "Sunset in 1 min", "never 0 minutes")
+do {
+    var lean = Lean()
+    lean.feed(kmh: 3, at: 0); check(!lean.leaned, "walking pace doesn't lean the map")
+    lean.feed(kmh: 8, at: 1); check(lean.leaned, "riding leans it")
+    lean.feed(kmh: 0, at: 2); lean.feed(kmh: 0, at: 5); check(lean.leaned, "a short stop keeps it leaned")
+    lean.feed(kmh: 0, at: 6); check(!lean.leaned, "four seconds of standing lay it flat")
+    lean.feed(kmh: 9, at: 7); lean.feed(kmh: 0, at: 8); lean.feed(kmh: 4, at: 10); lean.feed(kmh: 0, at: 13); check(lean.leaned, "rolling in between starts the four seconds again")
+}
 check(sunsetText(sunset: 5000, now: 5000 - 31 * 60) == nil && sunsetText(sunset: 5000, now: 5001) == nil && sunsetText(sunset: nil, now: 0) == nil, "no sunset note earlier, after dark or without a forecast")
 
 // 0–25 timer: standing, then +5 km/h every second. Rolling starts between t=10 and t=11, 25 km/h is reached at t=15.

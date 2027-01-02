@@ -22,7 +22,7 @@ print(phones[0] if phones else "")')
   xcrun simctl install "$SIM" "$APP"
   xcrun simctl privacy "$SIM" grant location "$ID"
   xcrun simctl location "$SIM" start --speed=6.5 48.137154,11.575490 48.160000,11.575490
-  xcrun simctl launch "$SIM" "$ID" -page 1
+  xcrun simctl launch "$SIM" "$ID" -page 3
   sleep 30      # the very first launch after the simulator boots can take a while
   xcrun simctl io "$SIM" screenshot results/page2.png
   xcrun simctl terminate "$SIM" "$ID"
@@ -58,7 +58,13 @@ PY
   look race 10 -page 0 -dialFace endurance -tripTop 41 -demoSunset "Sunset in 20 min" -demoWind 1
   look race-sun 10 -page 0 -dialFace endurance -tripTop 41 -sun 1
   look race-nav 15 -page 0 -demoPanic 1 -dialFace endurance -tripTop 41
-  for face in liquid tunnel aurora planet hole road bars; do look face-$face 9 -page 0 -dialFace $face; done
+  look face-road 9 -page 0 -dialFace road
+  look more 8 -page 3 -dialFace road
+  look stars 8 -page 2
+  look map-dial 14 -page 1 -mapLayout dial
+  look map-number 12 -page 1 -mapLayout number -dialFace aurora
+  look map-card 12 -page 1 -mapLayout card
+  look map-star 14 -page 1 -mapLayout dial -demoStar 1
   # A buddy 130 m along the route, sent four minutes ago; pictures while riding up to him.
   xcrun simctl location "$SIM" start --speed=6.5 $(cat ride.txt)
   xcrun simctl launch "$SIM" "$ID" -page 0 -demoLink "getaway://go?lat=$(cut -d' ' -f9 ride.txt | cut -d, -f1)&lng=$(cut -d' ' -f9 ride.txt | cut -d, -f2)&name=Max&t=$(($(date +%s) - 250))"
