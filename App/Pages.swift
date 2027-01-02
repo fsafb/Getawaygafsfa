@@ -379,16 +379,18 @@ struct StarMap: UIViewRepresentable {
         }
         guard let here, riding || following else { me.last = nil; return }
         let turned = riding ? heading : 0
+        // Riding it is close, for the road ahead. Standing it shows more around you, at the zoom you last left it.
+        let distance = riding ? 1250 : me.flatDistance
         if !me.placed {
             me.placed = true
-            map.camera = MKMapCamera(lookingAtCenter: here, fromDistance: 1250, pitch: 0, heading: turned)
-        } else if me.last.map({ $0.lat != here.latitude || $0.lng != here.longitude || $0.turned != turned }) ?? true {
+            map.camera = MKMapCamera(lookingAtCenter: here, fromDistance: distance, pitch: 0, heading: turned)
+        } else if me.last.map({ $0.lat != here.latitude || $0.lng != here.longitude || $0.turned != turned || $0.distance != distance }) ?? true {
             // GPS sends one position a second; glide for as long, so the map never stands still in between.
             UIView.animate(withDuration: 1.05, delay: 0, options: [.curveLinear, .beginFromCurrentState]) {
-                map.camera = MKMapCamera(lookingAtCenter: here, fromDistance: riding ? 1250 : map.camera.centerCoordinateDistance, pitch: 0, heading: turned)
+                map.camera = MKMapCamera(lookingAtCenter: here, fromDistance: distance, pitch: 0, heading: turned)
             }
         }
-        me.last = (here.latitude, here.longitude, turned)
+        me.last = (here.latitude, here.longitude, turned, distance)
     }
 
     final class Coordinator: NSObject, MKMapViewDelegate {
@@ -396,7 +398,8 @@ struct StarMap: UIViewRepresentable {
         var shown: [Place] = []
         var pin: MKPointAnnotation?         // the place being named
         var placed = false
-        var last: (lat: Double, lng: Double, turned: Double)?
+        var last: (lat: Double, lng: Double, turned: Double, distance: Double)?
+        var flatDistance = 5000.0
 
         init(_ parent: StarMap) { self.parent = parent }
 
@@ -409,6 +412,10 @@ struct StarMap: UIViewRepresentable {
             // Only a finger moving the map stops the following; the app's own camera moves come without a touch.
             let touched = mapView.subviews.first?.gestureRecognizers?.contains { $0.state == .began || $0.state == .ended } ?? false
             if touched, parent.following { DispatchQueue.main.async { self.parent.following = false } }
+        }
+
+        func mapView(_ mapView: MKMapView, regionDidChangeAnimated animated: Bool) {
+            if !parent.riding, placed { flatDistance = mapView.camera.centerCoordinateDistance }      // remembers your own zoom
         }
 
         func mapView(_ mapView: MKMapView, viewFor annotation: MKAnnotation) -> MKAnnotationView? {
