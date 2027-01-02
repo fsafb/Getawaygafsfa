@@ -162,19 +162,14 @@ struct Root: View {
         ZStack {
             Color.page.ignoresSafeArea()
             TabView(selection: $page) {
-                // The system's own bar is hidden; TabPill below is the bar, the same on every iOS version.
-                MainPage(note: $note, panic: { firePanic() }, findParked: { if let spot = store.parked { go(to: spot, as: .parked) } })
+                tab(0, MainPage(note: $note, panic: { firePanic() }, findParked: { if let spot = store.parked { go(to: spot, as: .parked) } })
                     .onAppear { onRide = true }
-                    .onDisappear { onRide = false; stoodSince = nil; resting = false }
-                    .toolbar(.hidden, for: .tabBar).tag(0)
-                MapPage(note: $note, panic: { firePanic() })
-                    .toolbar(.hidden, for: .tabBar).tag(1)
-                StarsPage(note: $note)
-                    .toolbar(.hidden, for: .tabBar).tag(2)
-                MorePage().equatable()          // nothing from outside goes in, so it needn't be redrawn with every GPS reading
-                    .toolbar(.hidden, for: .tabBar).tag(3)
+                    .onDisappear { onRide = false; stoodSince = nil; resting = false })
+                tab(1, MapPage(note: $note, panic: { firePanic() }))
+                tab(2, StarsPage(note: $note))
+                tab(3, MorePage().equatable())      // nothing from outside goes in, so it needn't be redrawn with every GPS reading
             }
-            .safeAreaInset(edge: .bottom, spacing: 0) { TabPill(page: $page) }
+            .overlay(alignment: .bottom) { TabPill(page: $page) }
             if nav.guide != nil { NavScreen(openMaps: { openRoute(to: $0, onFoot: nav.goal.onFoot) }).transition(.opacity).zIndex(1) }
             if panic { PanicLights().transition(.opacity).zIndex(2) }
             // While dimmed, the first tap anywhere only brings the light back.
@@ -218,6 +213,15 @@ struct Root: View {
             if incoming == nil { note = "That link has no place in it." }
             rideToBuddy()
         }
+    }
+
+    /// One page of the TabView. The system's own bar is hidden: TabPill is the bar, the same on every iOS version,
+    /// and an unseen copy of it under each page keeps exactly the room it takes.
+    private func tab<Content: View>(_ index: Int, _ content: Content) -> some View {
+        content
+            .safeAreaInset(edge: .bottom, spacing: 0) { TabPill(page: $page).hidden() }
+            .toolbar(.hidden, for: .tabBar)
+            .tag(index)
     }
 
     /// Arrows, links and highlights take the colour of the picked dial, or the picked colour. PANIC stays red.
