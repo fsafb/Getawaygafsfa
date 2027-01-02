@@ -255,6 +255,7 @@ struct Root: View {
         }
         if let link = UserDefaults.standard.string(forKey: "demoLink").flatMap(URL.init) { incoming = buddy(from: link) }
         ride.start()
+        motion.onReading = { [weak ride] push, down, turn, step in ride?.feel(push, down: down, turn: turn, step: step) }
         motion.start()
         // Asking whether the clipboard holds a web link doesn't show iOS's paste question; reading it (on "Add") does.
         let board = UIPasteboard.general
@@ -452,7 +453,9 @@ struct SlidingDial: View {
     var body: some View {
         // Sideways force in g = speed × turning rate ÷ gravity. The dial goes to the outside of the corner,
         // like the rider's body; 0.4 g is the full slide.
-        let g = kmh / 3.6 * motion.turn / 9.81
+        // Slowly, a turning phone is steering or a hand, not a corner: the slide only fades in from 8 to 15 km/h.
+        let riding = max(0, min(1, (kmh - 8) / 7))
+        let g = kmh / 3.6 * motion.turn / 9.81 * riding
         let push = max(-1, min(1, -g / 0.4)) * (flip ? -1 : 1)
         Dial(kmh: kmh, hot: hot, push: push, accel: accel)
             .padding(.horizontal, 40)
@@ -527,7 +530,7 @@ struct Endurance: View {
                 }
                 Rectangle().fill(Color(red: 1, green: 0.42, blue: 0.12)).frame(width: r * 0.41, height: r * 0.026).offset(x: r * 0.675)     // from outside the number to the marks
                     .rotationEffect(Self.angle(kmh))
-                    .animation(.linear(duration: 1), value: kmh)        // GPS sends one speed a second; glide between them
+                    .animation(.linear(duration: 0.3), value: kmh)      // a short glide: no jumping, but not late either
             }
             .frame(width: geo.size.width, height: geo.size.height)
         }
@@ -592,7 +595,7 @@ struct Dial: View {
                         .stroke(LinearGradient(colors: colours, startPoint: .top, endPoint: .bottom), style: StrokeStyle(lineWidth: ring))
                         .padding(ring / 2)
                         .shadow(color: sun ? .clear : colours[1].opacity(0.45 + 0.5 * boost), radius: ring * (0.3 + 0.6 * boost))
-                        .animation(.linear(duration: 1), value: kmh)        // GPS sends one speed a second; glide between them
+                        .animation(.linear(duration: 0.3), value: kmh)      // a short glide: no jumping, but not late either
                     if inside == .endurance {
                         if !sun { Circle().fill(RadialGradient(gradient: Self.curve, center: .center, startRadius: d * 0.453 - ring, endRadius: d * 0.453)) }
                         Endurance(kmh: kmh, top: ride.topKmh, redFrom: limit, sun: sun).padding(ring)
@@ -750,6 +753,7 @@ struct MorePage: View {
     @AppStorage("mapLayout") private var layout = MapLayout.dial
     @AppStorage("myName") private var myName = ""
     @AppStorage("sun") private var sun = false
+    @AppStorage("quickSpeed") private var quick = true
 
     var body: some View {
         ScrollView {
@@ -809,6 +813,7 @@ struct MorePage: View {
 
                 section("Ride") {
                     Stepper("Colour change above \(Int(limit)) km/h", value: $limit, in: 5...100, step: 5)
+                    Toggle("Quick speed (motion sensor)", isOn: $quick)
                     Toggle("Flip the slide direction", isOn: $flip)
                     Toggle("Voice directions", isOn: $voice)
                     Toggle("Sun mode", isOn: $sun)

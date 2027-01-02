@@ -159,5 +159,49 @@ check((try? Route(valhalla: Data("{\"error_code\":442,\"error\":\"No path could 
 check(decodePolyline("_p~iF~ps|U_ulLnnqC").map(\.lat).first.map { abs($0 - 3.85) < 1e-9 } ?? false, "polyline decoding")
 check(shown(113) == "110 m" && shown(23) == "25 m" && shown(1394) == "1390 m", "distances in metres")
 
+// Quick speed, on a made-up ride: the phone sits crooked in its mount, the sensor is a little off and noisy, and the
+// GPS tells the speed one second late. Two rounds of speeding up, holding, braking; the second is measured.
+do {
+    func speedAt(_ t: Double) -> Double {       // m/s
+        let u = t.truncatingRemainder(dividingBy: 30)
+        switch u {
+        case ..<3: return 0
+        case ..<7: return (u - 3) * 2
+        case ..<12: return 8
+        case ..<14: return 8 - (u - 12) * 3
+        case ..<18: return 2 + (u - 14) * 1.5
+        case ..<23: return 8
+        case ..<26: return 8 - (u - 23) * 8 / 3
+        default: return 0
+        }
+    }
+    let down: QuickSpeed.Vector = (0, -0.5, -0.866)
+    let ahead: QuickSpeed.Vector = (0.6, 0.6928, -0.4)          // level (at right angles to "down") and of length 1
+    var quick = QuickSpeed(), seed = 7.0, gpsOff = 0.0, quickOff = 0.0, count = 0.0
+    func noise() -> Double { seed = (seed * 9301 + 49297).truncatingRemainder(dividingBy: 233280); return seed / 233280 - 0.5 }
+    let step = 1.0 / 30
+    for i in 0..<(90 * 30) {
+        let t = Double(i) * step
+        let a = (speedAt(t + step) - speedAt(t)) / step / 9.81
+        quick.feel((a * ahead.x + 0.004 + noise() * 0.02, a * ahead.y + noise() * 0.02, a * ahead.z - 0.003 + noise() * 0.02), down: down, turn: 0, step: step)
+        if i % 30 == 29 { quick.fix(speed: speedAt(t - 1), at: t) }
+        if t > 60 { gpsOff += abs(speedAt(t - 1 - (t - t.rounded(.down))) - speedAt(t)); quickOff += abs(quick.shown - speedAt(t)); count += 1 }
+    }
+    check(quick.trust > 0.6, "quick speed: the sensor earns trust on a steady mount (\(quick.trust))")
+    check(quickOff < gpsOff * 0.5, "quick speed: less than half as far off as the late GPS (\(quickOff / count) against \(gpsOff / count) m/s)")
+    check(quick.shown == 0, "quick speed: standing shows 0")
+
+    // The phone waved about in the hand: pushes in ever new directions that have nothing to do with the GPS speed.
+    var hand = QuickSpeed(), worst = 0.0
+    for i in 0..<(60 * 30) {
+        let t = Double(i) * step
+        let wave = sin(t * 3) * 0.3
+        hand.feel((wave * cos(t * 0.7), wave * sin(t * 0.7), noise() * 0.1), down: (0, 0, -1), turn: 1.2, step: step)
+        if i % 30 == 29 { hand.fix(speed: 1 + Double(i / 30 % 4) * 0.5, at: t) }
+        if t > 5 { worst = max(worst, abs(hand.shown - (1 + Double(max(0, i - 29) / 30 % 4) * 0.5))) }
+    }
+    check(hand.trust < 0.2 && worst < 1.2, "quick speed: in the hand it stays with the GPS (trust \(hand.trust), worst \(worst) m/s)")
+}
+
 print(failed == 0 ? "All checks passed" : "\(failed) checks failed")
 exit(failed == 0 ? 0 : 1)

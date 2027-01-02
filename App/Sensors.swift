@@ -22,6 +22,11 @@ final class Ride: NSObject, ObservableObject, CLLocationManagerDelegate {
 
     private let manager = CLLocationManager()
     private var last: CLLocation?
+    private var gpsKmh = 0.0                // the speed as the GPS last told it; `kmh` may be ahead of it
+    private var quick = QuickSpeed()
+    private var feels = 0
+    /// The "Quick speed" switch on the More tab; on unless switched off.
+    private var quickOn: Bool { UserDefaults.standard.object(forKey: "quickSpeed") as? Bool ?? true }
     private var lastMoved = Date()
 
     /// Which way the screen's top points, in compass degrees. While riding, the GPS direction of travel is used,
@@ -47,6 +52,21 @@ final class Ride: NSObject, ObservableObject, CLLocationManagerDelegate {
         manager.startUpdatingLocation()
         manager.startUpdatingHeading()
         UIDevice.current.isBatteryMonitoringEnabled = true
+    }
+
+    /// One reading of the motion sensor, 30 a second: carries the speed on between the GPS readings.
+    func feel(_ a: QuickSpeed.Vector, down: QuickSpeed.Vector, turn: Double, step: Double) {
+        quick.feel(a, down: down, turn: turn, step: step)
+        feels += 1
+        guard quickOn, feels % 3 == 0 else { return }      // shown 10 times a second; more would only cost battery
+        let shown = quickKmh
+        if abs(shown - kmh) >= 0.1 { kmh = shown }
+    }
+
+    /// Under 1 km/h counts as standing, as with the GPS alone.
+    private var quickKmh: Double {
+        let shown = quick.shown * 3.6
+        return shown < 1 ? 0 : shown
     }
 
     func resetTrip() {
@@ -76,14 +96,16 @@ final class Ride: NSObject, ObservableObject, CLLocationManagerDelegate {
                     distance += fix.distance(from: last)
                     rideTime += gap
                 }
-                accel += ((now - kmh) / 3.6 / gap - accel) * 0.6       // lightly smoothed, GPS speed is a bit jumpy
+                accel += ((now - gpsKmh) / 3.6 / gap - accel) * 0.6       // lightly smoothed, GPS speed is a bit jumpy
             } else {
                 accel = 0
             }
             topKmh = max(topKmh, now)
             sprint.feed(kmh: now, at: fix.timestamp.timeIntervalSinceReferenceDate)
             if now > 0 { lastMoved = fix.timestamp }
-            kmh = now
+            quick.fix(speed: now / 3.6, at: fix.timestamp.timeIntervalSinceReferenceDate)
+            gpsKmh = now
+            kmh = quickOn ? quickKmh : now
             last = fix
             location = fix
         }
@@ -111,6 +133,9 @@ final class Motion: ObservableObject {
 
     private let manager = CMMotionManager()
     private var rawLean = 0.0
+    private var lastTime: TimeInterval?
+    /// Gets every reading: acceleration without gravity (g), the direction of gravity, the turning rate, seconds since the last one.
+    var onReading: ((QuickSpeed.Vector, QuickSpeed.Vector, Double, Double) -> Void)?
     // Kept apart for upright and sideways, which are two different mounts.
     private var leanZero = ["leanZero": UserDefaults.standard.double(forKey: "leanZero"), "leanZeroWide": UserDefaults.standard.double(forKey: "leanZeroWide")]
     private var zeroKey: String { screenSide.isLandscape ? "leanZeroWide" : "leanZero" }
@@ -123,7 +148,10 @@ final class Motion: ObservableObject {
             let down = motion.gravity, spin = motion.rotationRate
             // Spin around the "down" direction is the turning of the bike, however the phone is mounted or tilted.
             let yaw = spin.x * down.x + spin.y * down.y + spin.z * down.z
-            self.turn += (yaw - self.turn) * 0.15           // smoothed so handlebar wobble doesn't shake the dial
+            self.turn += (yaw - self.turn) * 0.07           // smoothed over about half a second, so a twitch of the handlebar or hand isn't a corner
+            let push = motion.userAcceleration
+            self.onReading?((push.x, push.y, push.z), (down.x, down.y, down.z), yaw, min(0.1, self.lastTime.map { motion.timestamp - $0 } ?? 1.0 / 30))
+            self.lastTime = motion.timestamp
             // Lean = how far the screen's right side dips.
             let side = screenSide == .landscapeRight ? -down.y : screenSide == .landscapeLeft ? down.y : down.x
             self.rawLean = asin(max(-1, min(1, side))) * 180 / .pi

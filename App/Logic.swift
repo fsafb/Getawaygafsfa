@@ -187,6 +187,77 @@ func rainText(ends: [Double], amounts: [Double], now: Double) -> String? {
     return "Rain, dry in about \(about(dry.0 - 900)) min"
 }
 
+// MARK: Quicker speed
+
+/// GPS tells the speed once a second and about a second late. In between, the phone's motion sensor feels speeding up
+/// and braking at once. This joins the two: the sensor carries the speed forward, every GPS reading pulls it back to
+/// the truth. Which way "forward" is in the phone's mount is learned from the GPS itself, and for as long as the two
+/// don't agree (phone in the hand, loose mount) the plain GPS speed is shown.
+struct QuickSpeed {
+    typealias Vector = (x: Double, y: Double, z: Double)
+    private(set) var trust = 0.0                // 0…1: how well the sensor has matched the GPS lately
+    private var forward: Vector = (0, 0, 0)     // in the phone's own axes; learned
+    private var speed = 0.0                     // m/s, carried forward by the sensor
+    private var atLastFix = 0.0                 // what `speed` was at the GPS reading before: what the late GPS is compared with
+    private var drift = 0.0                     // m/s², a sensor that always reads a little high or low
+    private var gps = 0.0, gpsBefore = 0.0      // m/s, the last two GPS readings
+    private var gpsTime: Double?
+    private var push: Vector = (0, 0, 0), pushBefore: Vector = (0, 0, 0)    // level acceleration summed between GPS readings, m/s
+    private var felt = 0.0, feltBefore = 0.0    // the speed change the sensor saw between GPS readings, m/s
+    private var turned = 0.0, turnedBefore = 0.0    // how much the phone turned meanwhile, radians
+    private var still = 0                       // GPS readings in a row that said "standing"
+
+    /// The speed to show, m/s.
+    var shown: Double { max(0, gps + trust * (speed - gps)) }
+
+    /// One reading of the motion sensor, in the phone's own axes: acceleration without gravity (in g), the direction
+    /// of gravity, how fast the phone turns about it (radians a second), and the seconds since the reading before.
+    mutating func feel(_ a: Vector, down g: Vector, turn: Double, step: Double) {
+        let fall = a.x * g.x + a.y * g.y + a.z * g.z        // bumps go up and down; only the level part is the ride
+        let level: Vector = ((a.x - fall * g.x) * 9.81, (a.y - fall * g.y) * 9.81, (a.z - fall * g.z) * 9.81)
+        push = (push.x + level.x * step, push.y + level.y * step, push.z + level.z * step)
+        turned += abs(turn) * step
+        let along = (level.x * forward.x + level.y * forward.y + level.z * forward.z - drift) * step
+        felt += along
+        if still >= 2, felt > 0.5 { still = 0 }     // a clear push forward: setting off, two seconds before the GPS notices
+        // Standing is standing. Hard braking can be 25 km/h ahead of the late GPS; further away than that is a mistake.
+        speed = still >= 2 ? 0 : min(max(speed + along, gps - 7, 0), gps + 7)
+    }
+
+    /// One GPS reading: speed in m/s and its time in seconds.
+    mutating func fix(speed now: Double, at time: Double) {
+        defer {
+            gpsBefore = gps; gps = now; gpsTime = time
+            pushBefore = push; push = (0, 0, 0); feltBefore = felt; felt = 0; turnedBefore = turned; turned = 0
+            atLastFix = speed
+        }
+        still = now == 0 && felt < 0.5 ? still + 1 : 0
+        guard let last = gpsTime, time - last < 3 else {        // first reading, or back from a pause: start afresh
+            speed = now; gpsBefore = now; gps = now; trust = 0
+            return
+        }
+        // Learning, over the last two readings because the GPS is late: a clear change of speed on a straight bit,
+        // and the summed push of the sensor shows which way forward is in this mount.
+        let change = now - gpsBefore
+        let sum: Vector = (push.x + pushBefore.x, push.y + pushBefore.y, push.z + pushBefore.z)
+        let size = (sum.x * sum.x + sum.y * sum.y + sum.z * sum.z).squareRoot()
+        if abs(change) > 0.8, size > 0.5, turned + turnedBefore < 0.25 {
+            let seen = felt + feltBefore + drift * (time - last) * 2
+            let agrees = seen * change > 0 && abs(seen) > 0.4 * abs(change) && abs(seen) < 2.5 * abs(change)
+            trust += ((agrees ? 1 : 0) - trust) * 0.25
+            let way = change > 0 ? 1.0 : -1.0
+            let mixed: Vector = (forward.x * 0.8 + sum.x / size * way * 0.2, forward.y * 0.8 + sum.y / size * way * 0.2, forward.z * 0.8 + sum.z / size * way * 0.2)
+            let length = (mixed.x * mixed.x + mixed.y * mixed.y + mixed.z * mixed.z).squareRoot()
+            if length > 0.05 { forward = (mixed.x / length, mixed.y / length, mixed.z / length) }
+        }
+        // The GPS says what the speed was about a second ago, so it is held against what was carried back then.
+        let off = now - atLastFix
+        if abs(off) > 2 { trust *= 0.7 }        // far apart even so: the sensor is not to be believed just now
+        speed = max(0, speed + off * 0.4)
+        if abs(now - gps) < 0.3 { drift = min(max(drift - off * 0.05, -0.2), 0.2) }     // only judged at a steady speed
+    }
+}
+
 // MARK: Map lean
 
 /// Whether the map leans back: it does once you ride (6 km/h) and lies flat again after 4 seconds of standing.
