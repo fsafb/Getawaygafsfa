@@ -55,7 +55,7 @@ PY
   }
   look page1 10 -page 0 -parked "$PARKED"
   look page1-wide 12 -page 0 -demoWide 1 -parked "$PARKED"
-  look race 10 -page 0 -dialFace endurance -tripTop 41
+  look race 10 -page 0 -dialFace endurance -tripTop 41 -demoSunset "Sunset in 20 min" -demoWind 1
   look race-sun 10 -page 0 -dialFace endurance -tripTop 41 -sun 1
   look race-nav 15 -page 0 -demoPanic 1 -dialFace endurance -tripTop 41
   for face in liquid tunnel aurora planet hole road bars; do look face-$face 9 -page 0 -dialFace $face; done

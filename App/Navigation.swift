@@ -110,7 +110,6 @@ struct NavScreen: View {
     @AppStorage("limit") private var limit = 25.0
     @Environment(\.verticalSizeClass) private var height
     @Environment(\.colorScheme) private var scheme
-    let rain: String?
     let openMaps: (Place) -> Void
     private var wide: Bool { height == .compact }       // phone mounted sideways
 
@@ -129,14 +128,14 @@ struct NavScreen: View {
                         .frame(width: 262)
                         ZStack(alignment: .top) {
                             map(guide).clipped().ignoresSafeArea()
-                            VStack(spacing: 8) { turnBox; RainPill(text: rain) }.padding(.top, 10)
+                            VStack(spacing: 8) { turnBox; WeatherPills() }.padding(.top, 10)
                         }
                     }
                 } else {
                     map(guide).ignoresSafeArea()
                     VStack(spacing: 8) {
                         turnBox
-                        RainPill(text: rain)
+                        WeatherPills()
                         Spacer()
                         panel(guide)
                     }

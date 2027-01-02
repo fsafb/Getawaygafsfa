@@ -170,6 +170,12 @@ func buddy(from url: URL) -> (place: Place, sent: Double?)? {
 
 // MARK: Rain
 
+/// "Sunset in 20 min" during the last half hour of daylight, so the lights go on in time; nil at any other time.
+func sunsetText(sunset: Double?, now: Double) -> String? {
+    guard let sunset, sunset > now, sunset - now <= 1800 else { return nil }
+    return "Sunset in \(max(1, Int(((sunset - now) / 60).rounded()))) min"
+}
+
 /// Says when it rains within the next hour, or nil if it stays dry. Each amount (mm) belongs to the quarter of an hour
 /// that ends at the time next to it.
 func rainText(ends: [Double], amounts: [Double], now: Double) -> String? {

@@ -72,36 +72,68 @@ func resolveMapsLink(_ link: String, name: String? = nil) async -> Place? {
 final class RainWatch: ObservableObject {
     @Published private var ends: [Double] = []
     private var amounts: [Double] = []
+    private var sunset: Double?
+    /// Where the wind comes from (degrees, 0 is north) and how strong (km/h). "demoWind" is only set by the automatic simulator pictures.
+    private(set) var wind: (from: Double, kmh: Double)? = UserDefaults.standard.bool(forKey: "demoWind") ? (250, 18) : nil
     private var asked = Date.distantPast
 
     var text: String? { UserDefaults.standard.string(forKey: "demoRain") ?? rainText(ends: ends, amounts: amounts, now: Date().timeIntervalSince1970) }
+    var dusk: String? { UserDefaults.standard.string(forKey: "demoSunset") ?? sunsetText(sunset: sunset, now: Date().timeIntervalSince1970) }
 
     func check(_ here: CLLocationCoordinate2D) {
         guard Date().timeIntervalSince(asked) > 600 else { return }
         asked = Date()
         // Two decimals are about a kilometre: enough for rain, and the service doesn't learn the exact spot.
         let spot = String(format: "latitude=%.2f&longitude=%.2f", here.latitude, here.longitude)
-        let url = URL(string: "https://api.open-meteo.com/v1/forecast?\(spot)&minutely_15=precipitation&forecast_minutely_15=8&timeformat=unixtime")!
+        let url = URL(string: "https://api.open-meteo.com/v1/forecast?\(spot)&minutely_15=precipitation&forecast_minutely_15=8&daily=sunset&forecast_days=1&current=wind_speed_10m,wind_direction_10m&timezone=auto&timeformat=unixtime")!
         struct Answer: Decodable { struct Quarters: Decodable { let time: [Double], precipitation: [Double?] }; let minutely_15: Quarters }
+        // Read apart from the rain, so a surprise in one doesn't take the other with it.
+        struct Extras: Decodable {
+            struct Day: Decodable { let sunset: [Double] }
+            struct Now: Decodable { let wind_speed_10m: Double, wind_direction_10m: Double }
+            let daily: Day?
+            let current: Now?
+        }
         Task { @MainActor in
-            guard let (data, _) = try? await URLSession.shared.data(from: url),
-                  let quarters = (try? JSONDecoder().decode(Answer.self, from: data))?.minutely_15 else { return }
+            guard let (data, _) = try? await URLSession.shared.data(from: url) else { return }
+            if let extras = try? JSONDecoder().decode(Extras.self, from: data) {
+                sunset = extras.daily?.sunset.first
+                wind = extras.current.map { ($0.wind_direction_10m, $0.wind_speed_10m) }
+            }
+            guard let quarters = (try? JSONDecoder().decode(Answer.self, from: data))?.minutely_15 else { objectWillChange.send(); return }
             amounts = quarters.precipitation.map { $0 ?? 0 }
             ends = quarters.time
         }
     }
 }
 
-struct RainPill: View {
-    let text: String?
+/// The notes above the dial: rain coming, sunset coming, and the wind once it is strong enough to feel.
+struct WeatherPills: View {
+    @EnvironmentObject var weather: RainWatch
+    @EnvironmentObject var ride: Ride
 
     var body: some View {
-        if let text {
-            Label(text, systemImage: "cloud.rain.fill")
-                .font(.subheadline.weight(.semibold)).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.7)
-                .padding(.horizontal, 14).padding(.vertical, 7)
-                .background(Color(red: 0.1, green: 0.33, blue: 0.75), in: Capsule())
+        VStack(spacing: 6) {
+            if let text = weather.text { pill(Label(text, systemImage: "cloud.rain.fill"), Color(red: 0.1, green: 0.33, blue: 0.75)) }
+            HStack(spacing: 6) {
+                if let text = weather.dusk { pill(Label(text, systemImage: "sunset.fill"), Color(red: 0.8, green: 0.38, blue: 0.08)) }
+                if let wind = weather.wind, wind.kmh >= 10 {
+                    pill(HStack(spacing: 6) {
+                        // The arrow flies with the wind as the rider sees it: pointing down is headwind.
+                        if let facing = ride.facing { Image(systemName: "arrow.down").rotationEffect(.degrees(wind.from - facing)) } else { Image(systemName: "wind") }
+                        Text("Wind \(Int(wind.kmh.rounded())) km/h")
+                    }, Color(red: 0.25, green: 0.3, blue: 0.4))
+                    .accessibilityElement(children: .combine)
+                }
+            }
         }
+    }
+
+    private func pill(_ content: some View, _ colour: Color) -> some View {
+        content
+            .font(.subheadline.weight(.semibold)).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.7)
+            .padding(.horizontal, 14).padding(.vertical, 7)
+            .background(colour, in: Capsule())
     }
 }
 
@@ -116,6 +148,8 @@ struct Root: View {
     @AppStorage("sun") private var sun = false
     @StateObject private var rain = RainWatch()
     @State private var oldBrightness: CGFloat?
+    @State private var stoodSince: Date?
+    @State private var resting = false                     // stood still for a while: the screen is dimmed
     @State private var incoming: (place: Place, sent: Double?)?
     @State private var panic = false
     @State private var linkOffer = false
@@ -125,21 +159,32 @@ struct Root: View {
         ZStack {
             Color.page.ignoresSafeArea()
             TabView(selection: $page) {
-                MainPage(note: $note, rain: rain.text, panic: { firePanic() }, findParked: { if let spot = store.parked { go(to: spot, as: .parked) } }).tag(0)
+                MainPage(note: $note, panic: { firePanic() }, findParked: { if let spot = store.parked { go(to: spot, as: .parked) } }).tag(0)
                 MorePage(note: $note).tag(1)
             }
             .tabViewStyle(.page)
             .indexViewStyle(.page(backgroundDisplayMode: sun ? .always : .automatic))      // white dots need a backing on white
-            if nav.guide != nil { NavScreen(rain: rain.text, openMaps: { openRoute(to: $0, onFoot: nav.goal.onFoot) }).transition(.opacity).zIndex(1) }
+            if nav.guide != nil { NavScreen(openMaps: { openRoute(to: $0, onFoot: nav.goal.onFoot) }).transition(.opacity).zIndex(1) }
             if panic { PanicLights().transition(.opacity).zIndex(2) }
+            // While dimmed, the first tap anywhere only brings the light back.
+            if resting { Color.clear.contentShape(Rectangle()).ignoresSafeArea().onTapGesture { stoodSince = Date(); resting = false }.zIndex(3) }
         }
+        .environmentObject(rain)
         .safeAreaInset(edge: .top) { if linkOffer { offerBar } }
         .onAppear { wake() }
         .onChange(of: phase) { now in
             if now == .active { wake() }
-            brighten(sun && now == .active)
+            stoodSince = nil
+            resting = false
+            light(active: now == .active)      // "phase" itself may still hold the old value in here
         }
-        .onChange(of: sun) { brighten($0) }
+        .onChange(of: sun) { _ in light(active: phase == .active) }
+        .onChange(of: resting) { _ in light(active: phase == .active) }
+        // Standing still on the ride page for 15 seconds dims the screen to save battery; rolling again brings it back.
+        .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { now in
+            guard ride.kmh < 1, page == 0, nav.guide == nil, !panic, phase == .active else { stoodSince = nil; resting = false; return }
+            if let since = stoodSince { resting = now.timeIntervalSince(since) > 15 } else { stoodSince = now }
+        }
         .onReceive(ride.$location) { if let here = $0?.coordinate { rain.check(here) } }
         // "demoPanic" is only set by the automatic simulator pictures, which can't press the button.
         .onChange(of: ride.location != nil) { ready in
@@ -167,12 +212,13 @@ struct Root: View {
         .padding(.horizontal)
     }
 
-    /// Full brightness in sun mode; the old brightness comes back when it's switched off or the app is left.
-    private func brighten(_ on: Bool) {
-        if on, oldBrightness == nil {
-            oldBrightness = UIScreen.main.brightness
-            UIScreen.main.brightness = 1
-        } else if !on, let old = oldBrightness {
+    /// Dimmed while standing still, full brightness in sun mode; otherwise, and when the app is left, the phone's own brightness.
+    private func light(active: Bool) {
+        let own = oldBrightness ?? UIScreen.main.brightness
+        if active, resting || sun {
+            oldBrightness = own
+            UIScreen.main.brightness = resting ? own * 0.3 : 1
+        } else if let old = oldBrightness {
             UIScreen.main.brightness = old
             oldBrightness = nil
         }
@@ -180,7 +226,7 @@ struct Root: View {
 
     private func wake() {
         UIApplication.shared.isIdleTimerDisabled = true     // the screen stays on while the app is open
-        brighten(sun)
+        light(active: true)
         // Only set by the automatic simulator pictures, which can't turn the phone.
         if UserDefaults.standard.bool(forKey: "demoWide") {
             (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight))
@@ -296,7 +342,6 @@ struct MainPage: View {
     @State private var askFound = false
     @AppStorage("myName") private var myName = ""
     @Binding var note: String
-    let rain: String?
     let panic: () -> Void
     let findParked: () -> Void
     private var wide: Bool { height == .compact }       // phone mounted sideways
@@ -304,13 +349,13 @@ struct MainPage: View {
     var body: some View {
         if wide {
             HStack(spacing: 16) {
-                VStack(spacing: 6) { RainPill(text: rain); dial }
+                VStack(spacing: 6) { WeatherPills(); dial }
                 VStack(spacing: 8) { numbers }
             }
             .padding(.top, 8)
             .padding(.bottom, 24)
         } else {
-            VStack(spacing: 10) { RainPill(text: rain); dial; numbers }
+            VStack(spacing: 10) { WeatherPills(); dial; numbers }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 44)       // room for the page dots
         }

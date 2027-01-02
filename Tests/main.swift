@@ -92,6 +92,9 @@ check(rainText(ends: ends, amounts: [1, 1, 1, 1, 1, 1, 1, 1], now: 300) == "Rain
 check(rainText(ends: ends, amounts: [0, 0, 0, 0, 0, 0, 2, 2], now: 300) == nil, "rain in 85 minutes isn't worth a warning yet")
 check(rainText(ends: ends, amounts: [9, 0, 0, 0, 0, 0, 0, 0], now: 950) == nil, "past rain is forgotten")
 check(rainText(ends: [], amounts: [], now: 0) == nil, "no forecast, no warning")
+check(sunsetText(sunset: 5000, now: 5000 - 20 * 60) == "Sunset in 20 min", "sunset in 20 minutes")
+check(sunsetText(sunset: 5000, now: 4990) == "Sunset in 1 min", "never 0 minutes")
+check(sunsetText(sunset: 5000, now: 5000 - 31 * 60) == nil && sunsetText(sunset: 5000, now: 5001) == nil && sunsetText(sunset: nil, now: 0) == nil, "no sunset note earlier, after dark or without a forecast")
 
 // 0–25 timer: standing, then +5 km/h every second. Rolling starts between t=10 and t=11, 25 km/h is reached at t=15.
 var s = Sprint()
