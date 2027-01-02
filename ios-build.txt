@@ -1,0 +1,3 @@
+** BUILD SUCCEEDED **
+/Users/runner/work/Getawaygafsfa/Getawaygafsfa/App/App.swift:272:15: warning: 'detectPatterns(for:completionHandler:)' was deprecated in iOS 15.0
+2027-01-02 18:12:16.925 appintentsmetadataprocessor[2319:10539] warning: Metadata extraction skipped. No AppIntents.framework dependency found.
