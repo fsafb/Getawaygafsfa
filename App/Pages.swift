@@ -26,12 +26,29 @@ struct PanicButton: View {
     var body: some View {
         Button(action: action) {
             Text("PANIC")
-                .font(.system(size: size, weight: .heavy, design: .rounded))
-                .foregroundStyle(.white)
+                .font(.system(size: size, weight: .black))
+                .foregroundStyle(Color(red: 1, green: 0.27, blue: 0.23))
                 .frame(maxWidth: .infinity, minHeight: height)
-                .background(Color.red, in: RoundedRectangle(cornerRadius: 28))
+                .background { Carbon().clipShape(RoundedRectangle(cornerRadius: 16)) }      // the stat cards' corners
         }
         .accessibilityHint("Opens the route to the nearest starred place")
+    }
+}
+
+/// Dark carbon weave: slanted bands of two near-black greys, 4 points each.
+struct Carbon: View {
+    var body: some View {
+        Canvas { context, size in
+            context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Color(red: 0.106, green: 0.106, blue: 0.122)))
+            var bands = Path()
+            var x = -size.height
+            while x < size.width {
+                bands.move(to: CGPoint(x: x, y: 0))
+                bands.addLine(to: CGPoint(x: x + size.height, y: size.height))
+                x += 8 * 2.0.squareRoot()       // slanted by 45°, so 8 points across the bands is this much along the edge
+            }
+            context.stroke(bands, with: .color(Color(red: 0.137, green: 0.137, blue: 0.157)), lineWidth: 4)
+        }
     }
 }
 
