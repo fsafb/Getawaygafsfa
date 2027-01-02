@@ -50,6 +50,7 @@ final class Ride: NSObject, ObservableObject, CLLocationManagerDelegate {
         manager.pausesLocationUpdatesAutomatically = false      // iOS's own pause doesn't restart by itself after a red light
         lastMoved = Date()
         manager.startUpdatingLocation()
+        manager.headingFilter = 2       // degrees; every tiny wobble of the compass would redraw the screen
         manager.startUpdatingHeading()
         UIDevice.current.isBatteryMonitoringEnabled = true
     }

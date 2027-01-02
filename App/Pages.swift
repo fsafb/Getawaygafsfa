@@ -95,6 +95,40 @@ struct NearestRow: View {
     }
 }
 
+/// The bar at the bottom, drawn by the app itself, so it is the same floating glass pill on every iOS version.
+struct TabPill: View {
+    @Binding var page: Int
+    @Environment(\.accent) private var accent
+    @Environment(\.verticalSizeClass) private var height
+    private static let tabs = [("Ride", "speedometer"), ("Map", "map.fill"), ("Stars", "star.fill"), ("More", "slider.horizontal.3")]
+
+    var body: some View {
+        let wide = height == .compact       // phone mounted sideways: no room for the words
+        HStack(spacing: 0) {
+            ForEach(Self.tabs.indices, id: \.self) { index in
+                Button { page = index } label: {
+                    VStack(spacing: 3) {
+                        Image(systemName: Self.tabs[index].1).font(.system(size: 21, weight: .semibold)).frame(height: 24)
+                        if !wide { Text(Self.tabs[index].0).font(.caption2.weight(.semibold)) }
+                    }
+                    .foregroundStyle(page == index ? accent : Color.primary)
+                    .frame(maxWidth: .infinity, minHeight: wide ? 38 : 54)
+                    .background(Color.primary.opacity(page == index ? 0.13 : 0), in: Capsule())
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Self.tabs[index].0)
+                .accessibilityAddTraits(page == index ? .isSelected : [])
+            }
+        }
+        .padding(4)
+        .background(.ultraThinMaterial, in: Capsule())
+        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.12), lineWidth: 1))
+        .frame(maxWidth: 430)
+        .padding(.horizontal, 22).padding(.top, 4).padding(.bottom, wide ? 0 : 2)
+    }
+}
+
 // MARK: Map tab
 
 /// How the Map tab is laid out, picked on the More tab.

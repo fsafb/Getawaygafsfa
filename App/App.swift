@@ -152,6 +152,7 @@ struct Root: View {
     @State private var oldBrightness: CGFloat?
     @State private var stoodSince: Date?
     @State private var resting = false                     // stood still for a while: the screen is dimmed
+    @State private var onRide = false                      // the Ride tab is the one on screen
     @State private var incoming: (place: Place, sent: Double?)?
     @State private var panic = false
     @State private var linkOffer = false
@@ -161,19 +162,23 @@ struct Root: View {
         ZStack {
             Color.page.ignoresSafeArea()
             TabView(selection: $page) {
+                // The system's own bar is hidden; TabPill below is the bar, the same on every iOS version.
                 MainPage(note: $note, panic: { firePanic() }, findParked: { if let spot = store.parked { go(to: spot, as: .parked) } })
-                    .tabItem { Label("Ride", systemImage: "speedometer") }.tag(0)
+                    .onAppear { onRide = true }
+                    .onDisappear { onRide = false; stoodSince = nil; resting = false }
+                    .toolbar(.hidden, for: .tabBar).tag(0)
                 MapPage(note: $note, panic: { firePanic() })
-                    .tabItem { Label("Map", systemImage: "map.fill") }.tag(1)
+                    .toolbar(.hidden, for: .tabBar).tag(1)
                 StarsPage(note: $note)
-                    .tabItem { Label("Stars", systemImage: "star.fill") }.tag(2)
-                MorePage()
-                    .tabItem { Label("More", systemImage: "slider.horizontal.3") }.tag(3)
+                    .toolbar(.hidden, for: .tabBar).tag(2)
+                MorePage().equatable()          // nothing from outside goes in, so it needn't be redrawn with every GPS reading
+                    .toolbar(.hidden, for: .tabBar).tag(3)
             }
+            .safeAreaInset(edge: .bottom, spacing: 0) { TabPill(page: $page) }
             if nav.guide != nil { NavScreen(openMaps: { openRoute(to: $0, onFoot: nav.goal.onFoot) }).transition(.opacity).zIndex(1) }
             if panic { PanicLights().transition(.opacity).zIndex(2) }
             // While dimmed, the first tap anywhere only brings the light back.
-            if resting { Color.clear.contentShape(Rectangle()).ignoresSafeArea().onTapGesture { stoodSince = Date(); resting = false }.zIndex(3) }
+            if resting, onRide { Color.clear.contentShape(Rectangle()).ignoresSafeArea().onTapGesture { stoodSince = Date(); resting = false }.zIndex(3) }
         }
         .environmentObject(rain)
         .tint(accent)
@@ -193,7 +198,7 @@ struct Root: View {
         .task {
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
-                if ride.kmh < 1, page == 0, nav.guide == nil, !panic, UIApplication.shared.applicationState == .active {
+                if ride.kmh < 1, onRide, nav.guide == nil, !panic, UIApplication.shared.applicationState == .active {
                     if let since = stoodSince { resting = Date().timeIntervalSince(since) > 15 } else { stoodSince = Date() }
                 } else {
                     stoodSince = nil
@@ -743,8 +748,9 @@ struct Stat: View {
 
 // MARK: More tab
 
-struct MorePage: View {
-    @EnvironmentObject var ride: Ride
+struct MorePage: View, Equatable {
+    static func == (a: MorePage, b: MorePage) -> Bool { true }
+
     @AppStorage("limit") private var limit = 25.0
     @AppStorage("flipSlide") private var flip = false
     @AppStorage("voice") private var voice = true
@@ -758,35 +764,28 @@ struct MorePage: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 10) {
-                HStack(spacing: 10) {
-                    Stat("Compass", compassText)
-                    Stat("Altitude", ride.location.map { String(format: "%.0f m", $0.altitude) } ?? "…")
-                }
-                TimelineView(.periodic(from: .now, by: 1)) { tick in
-                    HStack(spacing: 10) {
-                        Stat("Clock", tick.date.formatted(date: .omitted, time: .shortened))
-                        Stat("Battery", UIDevice.current.batteryLevel < 0 ? "…" : "\(Int((UIDevice.current.batteryLevel * 100).rounded())) %")
-                    }
-                }
-                HStack(spacing: 10) {
-                    LeanTile()
-                    Stat("0–25 km/h", ride.sprint.running ? "timing…" : ride.sprint.result.map { String(format: "%.1f s", $0) } ?? "stop, then go")
-                }
+                LiveTiles()
 
                 section("Dial") {
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 3), spacing: 12) {
-                        ForEach(DialFace.allCases, id: \.self) { face in
-                            Button { inside = face } label: {
-                                VStack(spacing: 4) {
-                                    Image("Face-\(face.rawValue)").resizable().scaledToFit().frame(maxWidth: 92)
-                                        .padding(3)
-                                        .overlay(Circle().strokeBorder(Color.primary, lineWidth: inside == face ? 3 : 0))
-                                    Text(face.name).font(.caption.weight(inside == face ? .bold : .medium))
-                                        .foregroundStyle(inside == face ? Color.primary : Color.soft).lineLimit(1).minimumScaleFactor(0.7)
+                    // A plain grid: a lazy one works out its height while you scroll, which made the page jump.
+                    Grid(horizontalSpacing: 8, verticalSpacing: 12) {
+                        ForEach(0..<3, id: \.self) { row in
+                            GridRow {
+                                ForEach(DialFace.allCases[(row * 3)..<(row * 3 + 3)], id: \.self) { face in
+                                    Button { inside = face } label: {
+                                        VStack(spacing: 4) {
+                                            Image("Face-\(face.rawValue)").resizable().scaledToFit().frame(maxWidth: 92)
+                                                .padding(3)
+                                                .overlay(Circle().strokeBorder(Color.primary, lineWidth: inside == face ? 3 : 0))
+                                            Text(face.name).font(.caption.weight(inside == face ? .bold : .medium))
+                                                .foregroundStyle(inside == face ? Color.primary : Color.soft).lineLimit(1).minimumScaleFactor(0.7)
+                                        }
+                                        .frame(maxWidth: .infinity)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityAddTraits(inside == face ? .isSelected : [])
                                 }
                             }
-                            .buttonStyle(.plain)
-                            .accessibilityAddTraits(inside == face ? .isSelected : [])
                         }
                     }
                     HStack(spacing: 4) {
@@ -817,8 +816,7 @@ struct MorePage: View {
                     Toggle("Flip the slide direction", isOn: $flip)
                     Toggle("Voice directions", isOn: $voice)
                     Toggle("Sun mode", isOn: $sun)
-                    Button("Reset trip", role: .destructive) { ride.resetTrip() }
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    ResetTrip()
                 }
 
                 section("Map") {
@@ -867,10 +865,42 @@ struct MorePage: View {
         }
     }
 
+}
+
+/// The six tiles at the top of the More tab that show what the sensors say right now.
+struct LiveTiles: View {
+    @EnvironmentObject var ride: Ride
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Stat("Compass", compassText)
+            Stat("Altitude", ride.location.map { String(format: "%.0f m", $0.altitude) } ?? "…")
+        }
+        TimelineView(.periodic(from: .now, by: 1)) { tick in
+            HStack(spacing: 10) {
+                Stat("Clock", tick.date.formatted(date: .omitted, time: .shortened))
+                Stat("Battery", UIDevice.current.batteryLevel < 0 ? "…" : "\(Int((UIDevice.current.batteryLevel * 100).rounded())) %")
+            }
+        }
+        HStack(spacing: 10) {
+            LeanTile()
+            Stat("0–25 km/h", ride.sprint.running ? "timing…" : ride.sprint.result.map { String(format: "%.1f s", $0) } ?? "stop, then go")
+        }
+    }
+
     private var compassText: String {
         guard let heading = ride.heading else { return "…" }
         let names = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
         return "\(names[Int((heading + 22.5) / 45) % 8]) \(Int(heading))°"
+    }
+}
+
+struct ResetTrip: View {
+    @EnvironmentObject var ride: Ride
+
+    var body: some View {
+        Button("Reset trip", role: .destructive) { ride.resetTrip() }
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
